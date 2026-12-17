@@ -9,7 +9,8 @@
 //   * DLLs built with GCC/MinGW (DXVK's d3d9.dll / dxgi.dll under Wine and Proton) start with plain frame setup such as push ebp; mov ebp,esp;
 //     sub esp,N.  Those whole instructions (5 to 8 bytes) are copied into a trampoline that jumps back, and replaced by `jmp hook` with one atomic
 //     8-byte compare-exchange.  The original is the trampoline.
-//   * Any other prologue: not hooked, the panel shows "FPS not available".
+//   * Any other prologue: if the object's vtable is a static one inside the module (DXVK's are), its slot is swapped instead (hook_vtable_slot).
+//     Without that, not hooked and the panel shows "FPS not available".
 // The hook records QueryPerformanceCounter keyed by the device pointer and calls the original.  Everything is wrapped in SEH.
 #include "par_ctl.h"
 #include "par_live.h"
@@ -416,8 +417,32 @@ static int hook_function(unsigned char* f, void* hook, const char* what, void** 
         logf_("par/fps: %s hooked (%d prologue bytes moved to a trampoline at %p)", what, n, (void*)tramp);
         return 1;
     }
-    logf_("par/fps: %s prologue not understood (%02X %02X %02X %02X %02X %02X) - FPS not available through it", what, f[0], f[1], f[2], f[3], f[4], f[5]);
+    logf_("par/fps: %s prologue not understood (%02X %02X %02X %02X %02X %02X) - trying its vtable slot", what, f[0], f[1], f[2], f[3], f[4], f[5]);
     return 0;
+}
+
+// Fallback when hook_function does not understand the prologue (suggested and first tested by jfmherokiller on GitHub): swap the method's slot in
+// the object's vtable, if that vtable is a static one inside the module, i.e. one table shared by every object of the class, so the game's own
+// device / swap chain goes through it too.  DXVK is built with GCC/MinGW and its COM vtables are ordinary C++ vtables in d3d9.dll / dxgi.dll's
+// read-only data.  One aligned 4-byte compare-exchange; no code is rewritten.  Microsoft's d3d9 gives each device its own heap copy of the vtable,
+// which is refused here (patching it would only catch the dummy object); its Present is hot-patchable anyway.  Calls that bypass the vtable are
+// not seen, which is why the code hooks above come first.
+static int hook_vtable_slot(void** vt, int slot, const char* mod, void* hook, const char* what, void** orig_out)
+{
+    DWORD old; void* cur = vt[slot];
+    if (!in_module(mod, (void*)vt) || !in_module(mod, (void*)&vt[slot])) {
+        logf_("par/fps: %s vtable at %p is not inside %s - FPS not available through it", what, (void*)vt, mod);
+        return 0;
+    }
+    if (cur == hook) return 1;
+    if (!VirtualProtect(&vt[slot], sizeof(void*), PAGE_READWRITE, &old)) return 0;
+    *orig_out = cur;                                                                   // set BEFORE the hook goes live
+    MemoryBarrier();
+    void* prev = InterlockedCompareExchangePointer(&vt[slot], hook, cur);
+    VirtualProtect(&vt[slot], sizeof(void*), old, &old);
+    if (prev != cur) return 0;
+    logf_("par/fps: %s hooked (vtable slot %d of the shared %s vtable at %p, original %p)", what, slot, mod, (void*)vt, cur);
+    return 1;
 }
 
 static HWND make_window(void)
@@ -441,7 +466,8 @@ static int hook_d3d9(void)
         if (SUCCEEDED(hr) && dev) {
             void** dvt = *(void***)dev;
             if (in_module("d3d9.dll", dvt[17])) {
-                ok = hook_function((unsigned char*)dvt[17], (void*)hook_present9, "IDirect3DDevice9::Present", (void**)&g_present9);
+                ok = hook_function((unsigned char*)dvt[17], (void*)hook_present9, "IDirect3DDevice9::Present", (void**)&g_present9)
+                  || hook_vtable_slot(dvt, 17, "d3d9.dll", (void*)hook_present9, "IDirect3DDevice9::Present", (void**)&g_present9);
             } else logf_("par/fps: D3D9 Present (%p) is not inside d3d9.dll - not hooked", dvt[17]);
             ((Release_t)dvt[2])(dev);
         } else logf_("par/fps: could not create a dummy D3D9 device (hr=%08lX)", (unsigned long)hr);
@@ -466,7 +492,8 @@ static int hook_dxgi(void)
         if (SUCCEEDED(hr) && sc) {
             void** vt = *(void***)sc;
             if (in_module("dxgi.dll", vt[8])) {
-                ok = hook_function((unsigned char*)vt[8], (void*)hook_presentdxgi, "IDXGISwapChain::Present", (void**)&g_presentdxgi);
+                ok = hook_function((unsigned char*)vt[8], (void*)hook_presentdxgi, "IDXGISwapChain::Present", (void**)&g_presentdxgi)
+                  || hook_vtable_slot(vt, 8, "dxgi.dll", (void*)hook_presentdxgi, "IDXGISwapChain::Present", (void**)&g_presentdxgi);
             } else logf_("par/fps: DXGI Present (%p) is not inside dxgi.dll - not hooked", vt[8]);
             IDXGISwapChain_Release(sc);
             if (ctx) ID3D11DeviceContext_Release(ctx);
