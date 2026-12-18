@@ -38,6 +38,7 @@ typedef struct SphBuild {
 } SphBuild;
 static const SphBuild sph_bl2 = { 0x0B2E07, 0x08FBB0, 0x08FBDB, 0x08F9E0, 0x08FB79, 0x08FA8D, 0x08EE00, 0x08FAC2, 0x08EB50, 0x2B8B88, 0x74 };
 static const SphBuild sph_city = { 0x0C21E7, 0x0A9BC0, 0x0A9BEB, 0x0A99F0, 0x0A9B89, 0x0A9A9D, 0x0A8E00, 0x0A9AD2, 0x0A8B60, 0x34B5D8, 0x6C };
+static const SphBuild sph_bureau = { 0x0B0A17, 0x08D5E0, 0x08D60B, 0x08D410, 0x08D5A9, 0x08D4BD, 0x08C830, 0x08D4F2, 0x08C580, 0x2B3A80, 0x74 };
 #define NREC            26
 #define BBYTES          0x18A
 #define BSTRIDE         ((BBYTES + 15) & ~15)
@@ -667,7 +668,7 @@ static __declspec(naked) void thunk_cell(void)                        // replace
 // ---- install
 void par_bl2_sph_install(unsigned char* base, int stats, int game)
 {
-    const SphBuild* b = game == PC_GAME_ARKHAM_CITY ? &sph_city : &sph_bl2;
+    const SphBuild* b = game == PC_GAME_ARKHAM_CITY ? &sph_city : game == PC_GAME_BUREAU ? &sph_bureau : &sph_bl2;
     char p[MAX_PATH * 2]; snprintf(p, sizeof(p), "%spar_nosph.txt", g_ctl->dir);
     if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES || (GetEnvironmentVariableA("PXPAR_NOSPH", p, 4) && p[0] == '1')) { logf_("par/sph: disabled (par_nosph.txt / PXPAR_NOSPH)"); return; }
     g_stats = stats; g_nosplit = 1;                                          // splitting a cell into per-list tasks is correct (hash-verified) but gained almost nothing: opt-in with PXPAR_SPHSPLIT=1
