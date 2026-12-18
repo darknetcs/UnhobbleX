@@ -4,12 +4,14 @@ A port of the Windows panel's Installer (tools/UnhobbleX/Games.cs): the same gam
 (PhysXLoader.dll.orig, the marker for a loader UnhobbleX added) and the same files, so a game set up by either panel can be updated or removed
 by the other.  What differs is where things are: Steam libraries and Proton prefixes instead of the registry, msiextract instead of msiexec,
 and settings files inside the game's prefix instead of the Windows user's Documents."""
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import tempfile
 import time
+import urllib.request
 import uuid
 import zlib
 
@@ -24,12 +26,29 @@ MISSING, ORIGINAL, CURRENT, OUTDATED = "missing", "original", "current", "outdat
 
 class GameDef:
     def __init__(self, name, steam_dir, tail, exe, app_id=0, local_core=False, system_loader=False, runtime="2.8.3", cloth=False,
-                 bundled=None, effects="", effects_partial=None, hint=None):
+                 bundled=None, effects="", effects_partial=None, hint=None, download=None, aside=(), dxvk=None):
         self.name, self.steam_dir, self.tail, self.exe, self.app_id = name, steam_dir, tail, exe, app_id
         self.local_core = local_core            # the game ships its own PhysXCore.dll next to the loader (else: the runtime installed in its prefix)
         self.system_loader = system_loader      # the original install may have no local loader DLL
         self.runtime, self.cloth, self.bundled = runtime, cloth, bundled    # bundled: the PhysX installer that came with the game, relative to its folder
         self.effects, self.effects_partial, self.hint = effects, effects_partial, hint
+        self.download = download                # the Bundle to fetch from NVIDIA and pin, for a game whose own installer holds the wrong PhysX build
+        self.aside = aside                      # files of the game that setup renames to <name>.orig, so the pinned PhysX is used
+        self.dxvk = dxvk                        # (option, value) the game needs in dxvk.conf next to its exe
+
+
+class Bundle:
+    def __init__(self, size, core, core_size, core_crc, support, msi_at=0, msi_len=0, url=None, sha256=None, core_sha256=None):
+        self.size, self.core, self.core_size, self.core_crc, self.support, self.msi_at, self.msi_len = size, core, core_size, core_crc, support, msi_at, msi_len
+        self.url, self.sha256, self.core_sha256 = url, sha256, core_sha256      # only for one that is downloaded
+
+
+# PhysX System Software 9.09.1112.  Crazy Machines 2 asks for SDK 2.7.5; its puzzles break on later 2.7.5 cores (the 9.13.1220 installer in its folder
+# has one) and the 2.8.4.4 core beside its exe is another SDK line.  Details: villevu/UnhobbleX issue #4.
+PHYSX_909_1112 = Bundle(35989856, "2.7.5.22", 4789528, 0x1AB00C3B, "the build its puzzles were made for", msi_at=6152915, msi_len=28945408,
+                        url="https://us.download.nvidia.com/Windows/9.09.1112/PhysX_9.09.1112_SystemSoftware.exe",
+                        sha256="04ff724f80576c7bd070a4f9f0bce29021e132584469aab410012dd62ecfa199",
+                        core_sha256="bf85b66d3a8ca3b202d104e807278679b7c5b3ec88dbe3046a9c1c2bcaab0ee1")
 
 
 DEFS = [
@@ -54,6 +73,9 @@ DEFS = [
             effects="glass, debris and particle collision", hint="Options → PhysX: on"),
     GameDef("Cryostasis Tech Demo", "", "", "cryostasis.exe", 0, system_loader=True, runtime="2.7.3", bundled="PhysX/PhysX_8.11.18_SystemSoftware.exe",
             effects="water and debris"),
+    # dxvk.conf: its fluid labs read back write-only buffers, which is very slow under DXVK without this option.
+    GameDef("Crazy Machines 2", "Crazy Machines 2", "", "cm2.exe", 18400, runtime="2.7.5", download=PHYSX_909_1112,
+            aside=("PhysXCore.dll", "PhysXCooking.dll"), dxvk=("d3d9.cachedWriteOnlyBuffers", "True"), effects="liquids"),
 ]
 
 CORE_BL2, CORE_283_NEW, CORE_283_OLD, CORE_BL2_CRC = 4318208, 4788776, 3032416, 0x986310DD
@@ -72,11 +94,6 @@ ADDED_LOADER_MARKER = "PhysXLoader.dll.fixphysx-added"
 PINNED_DIR = "UnhobbleX_PhysX"      # loader/physx_loader.c takes <game>\UnhobbleX_PhysX\v<version>\PhysXCore.dll before the installed runtime
 SCENE_RUN_MARKER = "unhobblex_scene_run.txt"
 LOADER_MARKER = b"physx_loader attach"   # log text every build of our loader contains
-
-
-class Bundle:
-    def __init__(self, size, core, core_size, core_crc, support, msi_at=0, msi_len=0):
-        self.size, self.core, self.core_size, self.core_crc, self.support, self.msi_at, self.msi_len = size, core, core_size, core_crc, support, msi_at, msi_len
 
 
 BUNDLES = [
@@ -320,6 +337,8 @@ def inspect(g):
         g.state = OUTDATED                      # the old SDK add-on is still there: Update removes it
     if g.state == CURRENT and ((not _pinned_current(g)) if _wants_pin(g) else os.path.isdir(os.path.join(g.dir, PINNED_DIR))):
         g.state = OUTDATED                      # a pin is missing, old, or no longer wanted
+    if g.state == CURRENT and (_to_set_aside(g) or _dxvk_missing(g)):
+        g.state = OUTDATED                      # Steam put the game's files back (Verify integrity), or dxvk.conf lost the option
     g.has_backup = _backup(g) is not None or _added_loader(g)
     g.running = _running(g.d)
     _check_core(g)
@@ -657,6 +676,14 @@ def _check_core(g):
             else:
                 g.core_text = "Experimental. This PhysX 2.8.0 runtime is a build UnhobbleX does not know: no speed-up." + _found(rt)
             return
+        if d.download:
+            b = d.download
+            if _pinned_current(g) and not os.path.isfile(local):
+                g.core_text = "Runs on PhysX %s, %s. UnhobbleX has no speed-up for this PhysX build yet." % (b.core, b.support)
+            else:
+                g.core_text = ("Set up downloads PhysX %s from NVIDIA, %s, and uses it in place of the game's own. UnhobbleX has no speed-up for this PhysX build yet."
+                               % (b.core, b.support))
+            return
         pinned = _pinned_core(g)
         core = local if os.path.isfile(local) else pinned if os.path.isfile(pinned) else _runtime_core(g, d.runtime)
         if core != pinned and _wants_pin(g):
@@ -703,7 +730,7 @@ def _check_core(g):
     except OSError as ex:
         g.core_text = "Could not check the PhysX build: " + str(ex)
     finally:
-        if not d.local_core and os.path.isfile(_pinned_core(g)) and not os.path.isfile(local):
+        if not d.local_core and not d.download and os.path.isfile(_pinned_core(g)) and not os.path.isfile(local):
             g.core_text = "Runs on the PhysX that came with the game. " + g.core_text
 
 
@@ -729,6 +756,8 @@ def _bundled_path(g):
 
 
 def _bundle(g):
+    if g.d.download:
+        return g.d.download
     p = _bundled_path(g)
     try:
         if p and os.path.isfile(p):
@@ -743,7 +772,9 @@ def _bundle(g):
 
 def _wants_pin(g):
     """Unpack the game's own core whenever UnhobbleX supports it and the game has no PhysXCore.dll of its own next to the loader: every player
-    then runs the same core, whatever PhysX is installed in the prefix."""
+    then runs the same core, whatever PhysX is installed in the prefix.  A downloaded one is always wanted: the game's own is set aside for it."""
+    if g.d.download:
+        return True
     b = _bundle(g)
     return b is not None and b.support is not None and not os.path.isfile(os.path.join(g.dir, "PhysXCore.dll"))
 
@@ -757,14 +788,32 @@ def _pinned_current(g):
         return False
 
 
+def _download(b, path):
+    """Fetches NVIDIA's installer; it is only used when its size and SHA-256 are the expected ones."""
+    h, n = hashlib.sha256(), 0
+    with urllib.request.urlopen(b.url, timeout=30) as r, open(path, "wb") as f:
+        while n <= b.size:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            h.update(chunk)
+            n += len(chunk)
+    if n != b.size or h.hexdigest() != b.sha256:
+        raise RuntimeError("the file NVIDIA's server sent is not the expected one (%s)." % b.url)
+
+
 def _pin(g):
-    """Unpacks the core, its cooking library and its CUDA runtime DLL from the game's PhysX installer with msiextract (msitools): it only copies
-    files out of the MSI, nothing is installed.  An .exe installer carries the MSI at a known offset."""
+    """Unpacks the core, its cooking library and its CUDA runtime DLL from the game's PhysX installer (or the one downloaded for it) with msiextract
+    (msitools): it only copies files out of the MSI, nothing is installed.  An .exe installer carries the MSI at a known offset."""
     b, src = _bundle(g), _bundled_path(g)
     dest = os.path.dirname(_pinned_core(g))
     fresh = dest + ".new"
     tmp = tempfile.mkdtemp(prefix="UnhobbleX_PhysX_")
     try:
+        if b.url:
+            src = os.path.join(tmp, "physx.exe")
+            _download(b, src)
         msi = src
         if b.msi_at:
             msi = os.path.join(tmp, "physx.msi")
@@ -792,7 +841,8 @@ def _pin(g):
             for f in files:
                 c = os.path.join(dirpath, f)
                 if (f.lower() == "physxcore.dll" and os.path.basename(dirpath).lower() == "v" + g.d.runtime
-                        and _sized(c, b.core_size, b.core_crc)):
+                        and _sized(c, b.core_size, b.core_crc)
+                        and (b.core_sha256 is None or hashlib.sha256(_read(c)).hexdigest() == b.core_sha256)):
                     core = c
         if core is None:
             raise RuntimeError("The installer does not hold the expected PhysX %s core." % b.core)
@@ -814,10 +864,94 @@ def _pin(g):
     except PermissionError:
         raise
     except Exception as ex:
-        raise RuntimeError("UnhobbleX is installed, but the PhysX %s that came with %s could not be unpacked: %s" % (b.core, g.d.name, ex)) from ex
+        what = "the PhysX %s for %s could not be downloaded and unpacked" if b.url else "the PhysX %s that came with %s could not be unpacked"
+        raise RuntimeError("UnhobbleX is installed, but " + what % (b.core, g.d.name) + ": " + str(ex)) from ex
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(fresh, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- the game's files set aside, and dxvk.conf
+def _to_set_aside(g):
+    return [p for p in (ci_join(g.dir, n) for n in g.d.aside) if os.path.isfile(p)]
+
+
+def _set_aside(g):
+    for p in _to_set_aside(g):
+        kept = p + ".orig"
+        if os.path.isfile(kept) and _read(kept) != _read(p) and not os.path.exists(kept + ".previous"):
+            os.replace(kept, kept + ".previous")        # the game was updated since: the file in place now is what Remove must put back
+        os.replace(p, kept)
+
+
+def _put_back(g):
+    for n in g.d.aside:
+        p = ci_join(g.dir, n)
+        kept = ci_join(g.dir, n + ".orig")
+        if not os.path.isfile(kept):
+            continue
+        if not os.path.isfile(p):
+            os.replace(kept, p)
+        elif _read(kept) == _read(p):                   # Steam already put it back
+            os.remove(kept)
+
+
+DXVK_NOTE = "# Added by UnhobbleX, Remove takes it out again:"
+DXVK_OLD = "# Replaced by UnhobbleX: "
+
+
+def _dxvk_conf(g):
+    return ci_join(g.dir, "dxvk.conf")
+
+
+def _dxvk_lines(g):
+    try:
+        text, enc = _read_text(_dxvk_conf(g))
+    except FileNotFoundError:
+        return [], "latin-1", "\n"
+    return text.splitlines(), enc, "\r\n" if "\r\n" in text else "\n"
+
+
+def _dxvk_globals(g, lines):
+    """(line number, value) of every active line that sets the game's option for all programs: those before the first [program.exe] section."""
+    out = []
+    for i, s in enumerate(lines):
+        if s.lstrip().startswith("["):
+            break
+        key, eq, value = s.partition("=")
+        if eq and key.strip() == g.d.dxvk[0]:
+            out.append((i, value.strip()))
+    return out
+
+
+def _dxvk_missing(g):
+    if not g.d.dxvk:
+        return False
+    found = _dxvk_globals(g, _dxvk_lines(g)[0])
+    return not found or any(v.lower() != g.d.dxvk[1].lower() for _, v in found)
+
+
+def _dxvk_set(g):
+    lines, enc, nl = _dxvk_lines(g)
+    for i, _ in _dxvk_globals(g, lines):
+        lines[i] = DXVK_OLD + lines[i]
+    lines = [DXVK_NOTE, "%s = %s" % g.d.dxvk] + lines           # at the top: further down could be inside another program's section
+    _write_text(_dxvk_conf(g), nl.join(lines) + nl, enc)
+
+
+def _dxvk_unset(g):
+    """Takes out only what _dxvk_set added; the file goes too when nothing else is in it."""
+    lines, enc, nl = _dxvk_lines(g)
+    ours = "%s = %s" % g.d.dxvk
+    if DXVK_NOTE not in lines:
+        return
+    i = lines.index(DXVK_NOTE)
+    del lines[i:i + 2 if lines[i + 1:i + 2] == [ours] else i + 1]
+    lines = [s[len(DXVK_OLD):] if s.startswith(DXVK_OLD) else s for s in lines]
+    if any(s.strip() for s in lines):
+        _write_text(_dxvk_conf(g), nl.join(lines) + nl, enc)
+    else:
+        os.remove(_dxvk_conf(g))
 
 
 # ---------------------------------------------------------------- install / remove (raise on failure)
@@ -849,10 +983,19 @@ def install_plan(g):
         out.append("Replace UnhobbleX's loader with this version.")
     if not os.path.isfile(_par(g)):
         out.append("Write physx_par.txt: start with UnhobbleX on, %d threads." % default_threads(g.d))
-    if _wants_pin(g) and not _pinned_current(g):
+    if g.d.download and not _pinned_current(g):
+        b = g.d.download
+        out.append("Download NVIDIA's PhysX installer (%d MB, %s) and unpack its PhysX %s into %s/ (with msiextract; nothing is installed)."
+                   % (round(b.size / 1e6), b.url, b.core, PINNED_DIR))
+    elif _wants_pin(g) and not _pinned_current(g):
         out.append("Unpack the PhysX %s that came with the game into %s/ (with msiextract; nothing is installed)." % (_bundle(g).core, PINNED_DIR))
     elif not _wants_pin(g) and os.path.isdir(os.path.join(g.dir, PINNED_DIR)):
         out.append("Delete %s/, which this game no longer needs." % PINNED_DIR)
+    for p in _to_set_aside(g):
+        n = os.path.basename(p)
+        out.append("Rename the game's %s (%s) to %s.orig; Remove puts it back." % (n, pe_version(p) or "no version", n))
+    if _dxvk_missing(g):
+        out.append("Set %s = %s in dxvk.conf next to the game." % g.d.dxvk)
     if g.d.app_id == 17410:
         out.append("Add Mirror's Edge's effects opt-ins and its private glass package (backups and a manifest are kept for Remove).")
     if g.d.app_id == 49520 and Bl2Bridge.installed(g.dir):
@@ -895,6 +1038,9 @@ def install(g):
             _pin(g)
     else:
         shutil.rmtree(os.path.join(g.dir, PINNED_DIR), ignore_errors=True)
+    _set_aside(g)                               # only now that the pin is in place: without it the game still needs its own files
+    if _dxvk_missing(g):
+        _dxvk_set(g)
     if g.d.app_id == 17410:
         MirrorsEdge.install(g.dir)
     if g.d.app_id == 49520 and Bl2Bridge.installed(g.dir):
@@ -930,5 +1076,8 @@ def remove(g, without_original=False):
         p = os.path.join(g.dir, n)
         if os.path.isfile(p):
             os.remove(p)
+    _put_back(g)
+    if g.d.dxvk:
+        _dxvk_unset(g)
     shutil.rmtree(os.path.join(g.dir, PINNED_DIR), ignore_errors=True)
     inspect(g)

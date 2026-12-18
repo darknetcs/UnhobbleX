@@ -39,7 +39,7 @@ OVL_SUPPORTED, OVL_WAITING, OVL_ACTIVE, OVL_NO_DXGI, OVL_NO_FPS, OVL_FAILED, OVL
 
 GAME_NAMES = {"borderlands2.exe": "Borderlands 2", "metro2033.exe": "Metro 2033", "metroll.exe": "Metro: Last Light",
               "shippingpc-bmgame.exe": "Batman: Arkham Asylum", "batmanac.exe": "Batman: Arkham City", "mafia2.exe": "Mafia II",
-              "mirrorsedge.exe": "Mirror's Edge", "cryostasis.exe": "Cryostasis",
+              "mirrorsedge.exe": "Mirror's Edge", "cryostasis.exe": "Cryostasis", "cm2.exe": "Crazy Machines 2",
               "bmlauncher.exe": "Batman launcher (the game follows)"}     # both Arkhams' launchers load the loader too
 
 
