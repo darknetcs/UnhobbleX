@@ -67,6 +67,8 @@ DEFS = [
             effects="debris, particles and cloth", effects_partial="debris and particles", hint="Options → Graphics → PhysX: Normal or High"),
     GameDef("Batman: Arkham City GOTY", "Batman Arkham City GOTY", "Binaries/Win32", "BatmanAC.exe", 200260, local_core=True,
             effects="debris, paper and smoke particles", hint="Launcher → Graphics → Hardware Accelerated PhysX: Normal or High"),
+    GameDef("The Bureau: XCOM Declassified", "The Bureau", "Binaries/Win32", "TheBureau.exe", 65930, local_core=True,
+            effects="particle and liquid effects", hint="Advanced graphics options → PhysX Particles: on"),
     # The Steam version has no PhysXLoader.dll in Binaries (only Binaries/PhysXLocal/): the exe takes the system's, from the PhysX System Software Steam
     # installs at the first start, so UnhobbleX adds its loader to Binaries (the game folder comes first in the DLL search) and Remove deletes it again.
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
@@ -81,6 +83,7 @@ DEFS = [
 CORE_BL2, CORE_283_NEW, CORE_283_OLD, CORE_BL2_CRC = 4318208, 4788776, 3032416, 0x986310DD
 CORE_LAST_LIGHT, CORE_LAST_LIGHT_CRC = 3421504, 0x31808860
 CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC = 3569000, 0x0048B81F
+CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
 CORE_ARKHAM, CORE_ARKHAM_CRC = 4113760, 0xE7E0E2FA
 CORE_ARKHAM58, CORE_ARKHAM58_CRC = 5827112, 0xC20196E2
 CORE_ARKHAM33, CORE_ARKHAM33_CRC = 4543768, 0xAB09441A
@@ -654,6 +657,11 @@ def _check_core(g):
             elif d.exe == "BatmanAC.exe":
                 if _sized(local, CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC):
                     g.core_ok, g.core_text = True, "Verified PhysX build: particle collision, SPH and cloth threading. UnhobbleX+ offers an experimental smoke and cloth preview."
+                else:
+                    g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
+            elif d.exe == "TheBureau.exe":
+                if _sized(local, CORE_BUREAU, CORE_BUREAU_CRC):
+                    g.core_ok, g.core_text = True, "PhysX 2.8.4.8 supported (new, little tested): particle collision and SPH threading."
                 else:
                     g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
             elif _sized(local, CORE_BL2, CORE_BL2_CRC):
