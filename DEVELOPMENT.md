@@ -22,6 +22,22 @@ No NVIDIA SDK or game binaries are needed to build the public application. The S
 
 `loader/build.sh` cross-builds the same `PhysXLoader.dll` from the same sources and switches as `build.bat`, with clang-cl, lld-link and llvm-rc (LLVM 18 or newer) and Microsoft's CRT and Windows SDK laid out by [xwin](https://github.com/Jake-Shadle/xwin) (`xwin --accept-license --arch x86 splat --copy --output ~/.xwin`; `XWIN` overrides the location). `build.sh 0.0.1` sets the version resource as `tools/release.py` does. Release builds stay on Visual Studio: the clang build has been tested in games under Proton, but its physics hasn't been compared with the MSVC build's serial-reference results. Where clang needs different source, the change is guarded by `__clang__` (for example, clang treats only the registers an `__asm` block names as changed, so the blocks that call into PhysX clear the call-clobbered registers after the call), so MSVC compiles exactly what it did before.
 
+## Building the setup program
+
+The setup program is an NSIS installer: `installer/UnhobbleX-Setup.nsi`. It copies UnhobbleX to Program Files and runs `UnhobbleX.exe --setup-all` to set up every supported game. Its uninstaller runs `UnhobbleX.exe --remove-all` first. The command line is `tools/UnhobbleX/Cli.cs`. It calls the same `Installer` code as the Games page, so both do the same work.
+
+`installer/build.sh <package folder> [output file]` builds it with `makensis`. The package folder has the layout of the release ZIP: `UnhobbleX.exe`, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.txt` and `UnhobbleX-files`. The script reads the version from `release.json` in that folder. Without that file, set `VERSION` and `FILE_VERSION`. On Windows, run `makensis` with the same `/D` switches that the script passes.
+
+To build everything on NixOS or another Linux:
+
+1. Open a shell with the tools: `nix-shell -p mono nsis unzip`.
+2. Build the panel with `tools/UnhobbleX/build.sh /tmp/UnhobbleX.exe`. It uses Mono `mcs` with the sources and switches of `build.bat`.
+3. Unzip the release ZIP that matches your source. The folder inside it is the package folder.
+4. Copy `/tmp/UnhobbleX.exe` over `UnhobbleX.exe` in the package folder.
+5. Run `installer/build.sh <package folder>`.
+
+The loader in `UnhobbleX-files` must match the panel source. Use the loader of the same release, or build it with `loader/build.sh`. Release builds stay on Visual Studio, because the `mcs` output has not been compared with the Roslyn output. The setup program is not signed, so SmartScreen shows a warning when a user starts it.
+
 ## Source layout
 
 | Path | Purpose |
@@ -46,6 +62,8 @@ The panel keeps everything of its own in `UnhobbleX-data` next to `UnhobbleX.exe
 - The panel embeds only its icon and sounds. It never writes programs or scripts out of itself, because Windows Defender's machine-learning detection flagged a build that did (a "dropper" pattern). The loader, the scene scripts and the mini-game ship as plain files in `UnhobbleX-files` next to the exe, in this repository's own layout (`loader/`, `scripts/`, `tools/`, `playground/build/`, `assets/`). `AppFiles` in `DataFolder.cs` finds that folder, or, for a panel built in a checkout (`tools/UnhobbleX` or `dist`), the repository root above it. `tools/release.py` builds the folder: the scene files are the `SceneFiles` list in `Scenes.cs` plus `scripts/takes/*.json`, and the mini-game files are `MINIGAME_FILES`.
 - `tools/me_quick_launch.ps1` is in this repository but not in either download (`REPOSITORY_ONLY` in `tools/release.py`): it starts Mirror's Edge suspended and edits its start-up code in memory so the game accepts a starting map, and antivirus heuristics flag a script that does that. The panel lists it in `OptionalSceneFiles`. Without it the Mirror's Edge scenes start at the main menu (`ME_TestMode3.ps1` sets the window size in `TdEngine.ini` for the run instead) and the flyby benchmark is unavailable; dropping it into `UnhobbleX-files\tools` turns both back on.
 - A panel running as administrator copies the scene scripts into an administrators-only `%ProgramData%\UnhobbleX` and runs them from there, so another program can't swap them, and deletes that copy when it closes.
+- The setup program installs in `%ProgramFiles%\UnhobbleX`, so only administrators can write in `UnhobbleX-data`. Setup does not change that, because an elevated panel reads the custom game folder list and the settings from that folder. A panel that starts as a standard user shows its warning about a folder that it cannot write. To keep settings, the user can choose a folder that the user owns on the directory page of Setup. Then any program that runs as that user can replace `UnhobbleX.exe`, and Setup runs that file as administrator.
+- The setup program also writes one uninstall entry (`HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\UnhobbleX`) and the Start menu shortcuts. `--setup-all` and `--remove-all` write `UnhobbleX-data\setup.log`, or `%TEMP%\UnhobbleX-setup.log` when the program cannot write in the data folder. They never write in `%ProgramData%\UnhobbleX`, because the panel accepts that folder only when it is private to administrators.
 
 ## Mini-game tab
 
