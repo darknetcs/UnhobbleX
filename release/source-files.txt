@@ -84,7 +84,6 @@ loader/par_cloth.c
 loader/par_ctl.c
 loader/par_ctl.h
 loader/par_fps.c
-loader/par_load.h
 loader/par_me_effects.cpp
 loader/par_metro_take.c
 loader/par_overlay.c

@@ -2670,7 +2670,7 @@ namespace UnhobbleX
             // Only read/build the physics chart and detailed strings when they can be seen.
             if (!compact && WindowState != FormWindowState.Minimized)
             {
-                lblLast.Text = string.Format("Last parallel step: {0} {4}, {1} particles → {2} tasks, {3} helper threads", b.I(Off.LastPackets), b.I(Off.LastParticles), b.I(Off.LastTasks), b.I(Off.LastWoken), b.I(Off.LastKind) == 1 ? "cloths" : "packets");
+                lblLast.Text = string.Format("Last parallel step: {0} {4}, {1} particles → {2} tasks, {3} helper threads", b.I(Off.LastPackets), b.I(Off.LastParticles), b.I(Off.LastTasks), b.I(Off.LastWoken), b.I(Off.LastKind) == 1 ? "cloths" : b.I(Off.LastKind) == 2 ? "effect samplers" : "packets");
                 float work = b.F(Off.LastWork), wall = b.F(Off.LastWall);
                 lblTimes.Text = string.Format("That step: {0:0.00} ms of work finished in {1:0.00} ms", work, wall);
                 lblEff.Text = string.Format("Thread efficiency {0:0}%   (busiest thread: {1:0.00} ms)", b.F(Off.AvgEff), b.F(Off.LastMaxThr));

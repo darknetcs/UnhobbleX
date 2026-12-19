@@ -15,7 +15,6 @@
 #include "par_ctl.h"
 #include "par_overlay.h"
 #include "par_overlay_gfx.h"
-#include "par_load.h"
 #include "par_overlay_state.h"
 #include "par_shortcuts.h"
 #include <stdio.h>
@@ -241,22 +240,21 @@ static int sample_cores(float* load)
     return n;
 }
 
-// Measured stage time per presented frame, weighted by recent parallel, small
-// and Off call counts. Missing timing is unknown, not evidence of idle physics.
+// Measured stage time per presented frame over the last second: what the calls really took (par_ctl_totals), in every mode.
 static int physx_per_frame(const ParCtl* c, double* wall_pf, double* work_pf)
 {
-    static DWORD snap_t; static unsigned snap_par, snap_small, snap_off, snap_frames;
+    static DWORD snap_t; static double snap_wall, snap_work; static unsigned snap_frames;
     static int have, known, enabled; static double wall = -1, work = -1;
-    DWORD now = GetTickCount();
-    unsigned par=c->calls_par, small_calls=c->calls_small, off=c->calls_off, frames=c->frames_total;
+    DWORD now = GetTickCount(); unsigned frames = c->frames_total; double tw, tk;
+    par_ctl_totals(&tw, &tk);
     if (!have || enabled != (int)c->enabled) {
         have=1; known=0; enabled=(int)c->enabled;
-        snap_t=now; snap_par=par; snap_small=small_calls; snap_off=off; snap_frames=frames;
+        snap_t=now; snap_wall=tw; snap_work=tk; snap_frames=frames;
     }
     if ((DWORD)(now-snap_t) >= 1000) {
-        known=par_load_estimate(par-snap_par,small_calls-snap_small,off-snap_off,frames-snap_frames,
-            c->avg_par_ms,c->avg_small_ms,c->avg_off_ms,c->avg_speedup,&wall,&work);
-        snap_t=now; snap_par=par; snap_small=small_calls; snap_off=off; snap_frames=frames;
+        known = frames != snap_frames;
+        if (known) { wall = (tw - snap_wall) / (frames - snap_frames); work = (tk - snap_work) / (frames - snap_frames); }
+        snap_t=now; snap_wall=tw; snap_work=tk; snap_frames=frames;
     }
     *wall_pf=known?wall:-1; *work_pf=known?work:-1;
     return known;

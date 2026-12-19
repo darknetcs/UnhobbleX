@@ -97,6 +97,13 @@ void par_ctl_init(int enabled, int threads, int log_stats, const char* dir)
 
 void par_ctl_set_game(unsigned game) { g_ctl->game = game; g_ctl->hook_ok = 1; }
 
+// Stage calls can end on several threads at once (the fluid stage on PhysX's thread, APEX field samplers on APEX's): one short lock for the statistics.
+static volatile LONG g_stat_lock;
+static double g_total_wall, g_total_work;
+static void stat_lock(void) { while (_InterlockedCompareExchange(&g_stat_lock, 1, 0)) SwitchToThread(); }
+static void stat_unlock(void) { _InterlockedExchange(&g_stat_lock, 0); }
+void par_ctl_totals(double* wall_ms, double* work_ms) { stat_lock(); *wall_ms = g_total_wall; *work_ms = g_total_work; stat_unlock(); }
+
 static void ema(float* v, double x, double a) { *v = (*v == 0.0f) ? (float)x : (float)(*v * (1.0 - a) + x * a); }
 
 // The first step of this process that really ran on several threads: unhobblex_working.txt next to the loader says so ("<pid> <local time> game <id>"),
@@ -116,26 +123,43 @@ void par_ctl_push(unsigned flags, double ms)
 {
     ParCtl* c = g_ctl;
     if (flags == PC_FLAG_PAR) par_ctl_mark_working();
+    stat_lock();
+    g_total_wall += ms; if (flags != PC_FLAG_PAR) g_total_work += ms;          // (a parallel step's work: par_ctl_last_parallel)
     unsigned i = c->hist_total % PARCTL_HIST;
     c->hist[i].ms = (float)ms; c->hist[i].flags = flags;
     c->hist_total++;
     if (flags == PC_FLAG_PAR) { c->calls_par++; ema(&c->avg_par_ms, ms, 0.02); if ((float)ms > c->peak_wall_ms) c->peak_wall_ms = (float)ms; }
     else if (flags == PC_FLAG_OFF) { c->calls_off++; ema(&c->avg_off_ms, ms, 0.02); if ((float)ms > c->peak_work_ms) c->peak_work_ms = (float)ms; }
     else { c->calls_small++; ema(&c->avg_small_ms, ms, 0.02); }
+    stat_unlock();
 }
 
 void par_ctl_last_parallel(unsigned packets, unsigned particles, unsigned tasks, unsigned woken,
                            double wall_ms, double work_ms, double maxthr_ms, double pred_ms, int threads)
 {
-    ParCtl* c = g_ctl;
-    c->last_packets = packets; c->last_particles = particles; c->last_tasks = tasks; c->last_woken = woken;
-    c->last_kind = 0;
-    c->last_wall_ms = (float)wall_ms; c->last_work_ms = (float)work_ms; c->last_maxthr_ms = (float)maxthr_ms; c->last_pred_ms = (float)pred_ms;
+    par_ctl_last_parallel_kind(0, packets, particles, tasks, woken, wall_ms, work_ms, maxthr_ms, pred_ms, threads);
+}
+
+void par_ctl_last_parallel_kind(unsigned kind, unsigned packets, unsigned particles, unsigned tasks, unsigned woken,
+                                double wall_ms, double work_ms, double maxthr_ms, double pred_ms, int threads)
+{
+    static DWORD sampler_t;
+    ParCtl* c = g_ctl; DWORD now = GetTickCount();
+    stat_lock();
+    g_total_work += work_ms > wall_ms ? work_ms : wall_ms;
+    // "Last step" stays on the bigger of the two when a game runs fluid steps and field samplers side by side, or it would flip between them every frame.
+    if (kind != 0 || c->last_kind != 2 || (float)work_ms >= c->last_work_ms || (DWORD)(now - sampler_t) > 1000) {
+        c->last_packets = packets; c->last_particles = particles; c->last_tasks = tasks; c->last_woken = woken;
+        c->last_kind = kind;
+        c->last_wall_ms = (float)wall_ms; c->last_work_ms = (float)work_ms; c->last_maxthr_ms = (float)maxthr_ms; c->last_pred_ms = (float)pred_ms;
+        if (kind == 2) sampler_t = now;
+    }
     if (wall_ms > 0.0) {
         ema(&c->avg_speedup, work_ms / wall_ms, 0.02);
         ema(&c->avg_eff, 100.0 * work_ms / (wall_ms * (threads > 0 ? threads : 1)), 0.02);
     }
     if ((float)work_ms > c->peak_work_ms) c->peak_work_ms = (float)work_ms;
+    stat_unlock();
 }
 
 void par_ctl_fluid(unsigned method, unsigned flags)

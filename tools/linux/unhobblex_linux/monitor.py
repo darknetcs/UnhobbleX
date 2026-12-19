@@ -291,7 +291,7 @@ class MonitorPage(Gtk.Box):
             self.updating = False
 
     def _stats_text(self, b):
-        kind = "cloths" if b.u("last_kind") == 1 else "packets"
+        kind = {1: "cloths", 2: "effect samplers"}.get(b.u("last_kind"), "packets")
         lines = ["Last parallel step: %d %s, %d particles → %d tasks, %d helper threads"
                  % (b.u("last_packets"), kind, b.u("last_particles"), b.u("last_tasks"), b.u("last_woken")),
                  "That step: %.2f ms of work finished in %.2f ms" % (b.f("last_work_ms"), b.f("last_wall_ms")),
