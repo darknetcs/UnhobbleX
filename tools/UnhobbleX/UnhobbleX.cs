@@ -2828,6 +2828,8 @@ namespace UnhobbleX
         [STAThread]
         static void Main(string[] args)
         {
+            // A command (--setup-all, --list and so on) runs with no window, before the panel starts. See Cli.cs.
+            if (Cli.Wants(args)) { Environment.ExitCode = Cli.Run(args); return; }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             // Previews are intentionally independent of the user's running panel.
             if (Array.IndexOf(args,"--demo") >= 0 || Array.IndexOf(args,"--shot") >= 0) { RunPanel(args); return; }
