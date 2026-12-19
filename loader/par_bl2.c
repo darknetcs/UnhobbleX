@@ -535,11 +535,14 @@ static unsigned crc32_file(const char* path)
 extern void par_bl2_sph_install(unsigned char* base, int stats, int game);
 extern void par_bl2_sph_report(void);
 extern void par_city_cloth_budget_install(unsigned char* base);
+extern void par_bl2_contact_install(unsigned char* base);
+extern void par_bl2_contact_report(void);
 
 void par_bl2_report(void)
 {
     if (!g_installed) return;
     par_bl2_sph_report();
+    par_bl2_contact_report();
     LARGE_INTEGER f; QueryPerformanceFrequency(&f);
     if (g_calls_par || g_calls_ser || g_calls_busy)
         logf_("par/bl2: calls parallel %ld, serial %ld, busy-fallback %ld, queue mismatches %ld, avg parallel call %.3f ms", g_calls_par, g_calls_ser, g_calls_busy, g_calls_mismatch,
@@ -623,6 +626,7 @@ int par_bl2_try_install(HMODULE core, int stats, int skip)
     g_ctl->workload_stats_version = 1;
     par_bl2_sph_install(base, stats, bd->game);                             // SPH density/force passes (par_bl2_sph.c)
     if (bd->game == PC_GAME_ARKHAM_CITY) par_city_cloth_budget_install(base);
+    if (bd->game == PC_GAME_BUREAU) par_bl2_contact_install(base);               // contacts with meshes, vectorised (par_bl2_contact.c)
     logf_("par/bl2: hook installed in core %s (stage core+0x%X, packet core+0x%X), %s, %d threads total, serial below %d us predicted, task floor %d us, forced split above %d particles",
           bd->name, RVA_STAGE, RVA_PKT, g_ctl->enabled ? "ENABLED" : "dormant", g_ctl->threads, g_ctl->min_us, g_ctl->target_us, g_ctl->split_min);
     return 1;

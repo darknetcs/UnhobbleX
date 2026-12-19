@@ -26,7 +26,7 @@ fi
 # shellcheck disable=SC2086
 "$LLVM_BIN/llvm-rc" /nologo $RCF -I "$XWIN/sdk/include/um" -I "$XWIN/sdk/include/shared" -I "$XWIN/sdk/include/ucrt" -I "$XWIN/crt/include" /fo par_sound.res par_sound.rc
 
-SRC="physx_loader.c par.c par_bl2.c par_bl2_sph.c par_apex_jet.c par_apex_particles.c par_bl2_liquid.cpp par_bl2_ownfluid.cpp par_bl2_ue3.c par_bl2_live.c par_bl2_live_liquid.c par_bl2_live_sparks.c par_bl2_live_embers.c par_bl2_live_player.c par_bl2_scene.c par_me_effects.cpp par_280.c par_273.c par_273_nbr.c par_273_dyn.c par_273_coll.c par_283_tri.c par_bg.c par_ctl.c par_calls.c par_sound.c par_fps.c par_prof.c mafia_particle_inventory.cpp mafia_debris_sleep.cpp par_metro_take.c par_cloth.c par_bench.c par_overlay.c par_overlay_state.c par_overlay_gfx.c par_overlay_dxgi.c"
+SRC="physx_loader.c par.c par_bl2.c par_bl2_sph.c par_bl2_contact.c par_apex_jet.c par_apex_particles.c par_bl2_liquid.cpp par_bl2_ownfluid.cpp par_bl2_ue3.c par_bl2_live.c par_bl2_live_liquid.c par_bl2_live_sparks.c par_bl2_live_embers.c par_bl2_live_player.c par_bl2_scene.c par_me_effects.cpp par_280.c par_273.c par_273_nbr.c par_273_dyn.c par_273_coll.c par_283_tri.c par_bg.c par_ctl.c par_calls.c par_sound.c par_fps.c par_prof.c mafia_particle_inventory.cpp mafia_debris_sleep.cpp par_metro_take.c par_cloth.c par_bench.c par_overlay.c par_overlay_state.c par_overlay_gfx.c par_overlay_dxgi.c"
 # shellcheck disable=SC2086
 "$LLVM_BIN/clang-cl" --target=i686-pc-windows-msvc -fuse-ld=lld /nologo /O2 /arch:SSE2 -msse2 /MT /EHsc /LD /W3 -Wno-everything $INC $SRC /Fe:PhysXLoader.dll \
     /link /DLL $LIB advapi32.lib user32.lib winmm.lib dinput8.lib dxguid.lib par_sound.res
