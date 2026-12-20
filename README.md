@@ -52,7 +52,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | Game | Result |
 | --- | --- |
 | Batman: Arkham Asylum GOTY | Works (Direct3D 9). Original PhysX around 10-12 fps in the heaviest scene tested, UnhobbleX capped at 62. |
-| Batman: Arkham City GOTY | Works (Direct3D 11). Heavy smoke steps: 27-32 ms of physics work done in about 2.3 ms. |
+| Batman: Arkham City GOTY | Works (Direct3D 11). Built-in benchmark, minimum / average: 25 / 100 fps in Original PhysX against 52-59 / 146-149 in UnhobbleX. |
 | Metro 2033 | Works (Direct3D 11). Light physics in the levels tested, 150-200 fps. |
 | Metro: Last Light | Works (Direct3D 11). About 19 fps in Original PhysX against 120-135 fps in UnhobbleX in the same spot. |
 | Mafia II Classic | Works (Direct3D 9). Held at 40-50 fps by rendering, not physics, on the test system. |
