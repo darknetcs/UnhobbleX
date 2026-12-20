@@ -1325,7 +1325,7 @@ namespace UnhobbleX
         enum Kind { Ready, Working, Update, Attention, NoSpeedUp, Running }
         sealed class RowInfo { public Kind Kind; public string Status, Line; public Color Color; public string Glyph; public bool FixEffects; }
 
-        static bool Fixable(GameInfo g) { return g.Effects == 0; }
+        internal static bool Fixable(GameInfo g) { return g.Effects == 0; }
         static string Effects(GameInfo g) { return g.Partial && g.Def.EffectsPartial != null ? g.Def.EffectsPartial : g.Def.Effects; }
 
         static RowInfo Describe(GameInfo g)
@@ -1343,7 +1343,7 @@ namespace UnhobbleX
                    : g.Def.AppId == 49520 ? "UnhobbleX accelerates particle collision; UnhobbleX+ runs goo more cheaply; UnhobbleX Max adds maximum particles and flight." : "";
             return r;
         }
-        static string FirstSentence(string t) { int i = t.IndexOf(". "); return i > 0 ? t.Substring(0, i + 1) : t; }
+        internal static string FirstSentence(string t) { int i = t.IndexOf(". "); return i > 0 ? t.Substring(0, i + 1) : t; }
 
         static string StatusExplanation(GameInfo g, RowInfo info)
         {
@@ -1482,7 +1482,7 @@ namespace UnhobbleX
             var requests=pendingIcons.ToArray();pendingIcons.Clear();
             GameDiscovery.Start(iconWorker,requests);
         }
-        static string DisplayName(GameDef d) { return d.Name.Replace(" (experimental)", "").Replace(" GOTY", ""); }
+        internal static string DisplayName(GameDef d) { return d.Name.Replace(" (experimental)", "").Replace(" GOTY", ""); }
 
         // Rebuild only when discovery or status changes. Resizing reuses native controls,
         // icons, fonts and handlers, including across the narrow-layout breakpoint.
@@ -1683,7 +1683,7 @@ namespace UnhobbleX
                     {
                         if(row.Key==anchorKey) scroll=rows.Top+row.Panel.Top-anchorOffset;
                         if(rebuilt && row.Key==focusKey && !operationBusy) {
-                            Control target=focusRole=="play"?(Control)row.Play:focusRole=="more"?row.More:row.Status;
+                            Control target=focusRole=="play"?(Control)row.Play:focusRole=="more"?(Control)row.More:row.Status;
                             if(target.CanFocus)target.Focus();
                         }
                     }
@@ -2090,7 +2090,8 @@ namespace UnhobbleX
                 } });
         }
 
-        void InstallOne(GameInfo g)
+        // Cli.cs calls this too, so the command line and the Games page do the same work.
+        internal static void InstallOne(GameInfo g)
         {
             if (g.Def.AppId == 17410) SceneLauncher.CheckMirrorSetup(g);
             Installer.Install(g);
@@ -2123,7 +2124,8 @@ namespace UnhobbleX
             if (MessageBox.Show(this, "Remove UnhobbleX from " + DisplayName(g.Def) + " and put the game's original files back?", "Remove", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Guarded(g, "Removing UnhobbleX from", "Putting the game's original files back.", delegate { RemoveOne(g); }, DisplayName(g.Def) + ": UnhobbleX removed; the original files are back. Shared SDK and other mods are preserved.");
         }
-        void RemoveOne(GameInfo g, bool withoutOriginal = false)
+        // Cli.cs calls this too.
+        internal static void RemoveOne(GameInfo g, bool withoutOriginal = false)
         {
             if (g.Def.AppId == 17410 && File.Exists(Path.Combine(g.Dir, "par_me_install.json"))) SceneLauncher.ConfigureEnhanced(g, true);
             if (g.Def.AppId == 49520 && Installer.Bl2BridgeInstalled(g.Dir)) SceneLauncher.ConfigureEnhanced(g, true);

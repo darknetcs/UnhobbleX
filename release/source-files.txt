@@ -120,6 +120,7 @@ release/verify_resources.ps1
 tools/GamePaths.ps1
 tools/UnhobbleX/BenchmarkVideo.cs
 tools/UnhobbleX/Benchmarks.cs
+tools/UnhobbleX/Cli.cs
 tools/UnhobbleX/Cores.cs
 tools/UnhobbleX/DataFolder.cs
 tools/UnhobbleX/Games.cs
@@ -257,3 +258,7 @@ tools/linux/unhobblex_linux/prefix.py
 tools/linux/unhobblex_linux/shortcuts.py
 tools/linux/unhobblex_linux/steam.py
 tools/linux/unhobblex_linux/window.py
+# Windows setup program (NSIS) and the Mono build of the panel that it packs.
+installer/UnhobbleX-Setup.nsi
+installer/build.sh
+tools/UnhobbleX/build.sh

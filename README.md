@@ -23,6 +23,14 @@ This tool is a work in progress. So far I have been testing it on my Intel iGPU 
 4. Pick the setup action for each game, review the changes, and confirm. Setup backs up the original loader, adds a private PhysX runtime where needed, and enables PhysX effects if it can find the game's config.
 5. Make sure PhysX effects are enabled in the game, then hit **Play** or launch it normally. The panel connects automatically: **Ready to play** means the files are in place, and **Working** means parallel physics has been detected.
 
+**Setup program:** If the release lists `UnhobbleX-Setup-<version>.exe`, you can use it for steps 1, 3 and 4. Close your games, run the file and click **Install**. Setup installs UnhobbleX in Program Files, sets up every supported game that it finds and adds an entry in Apps and Features. To install the panel only, clear **Set up all supported games**.
+
+Setup finds the games of the Windows account that runs it. If Windows asks for the password of another account, use the panel instead. Do steps 2 and 5 yourself.
+
+**Command line:** `UnhobbleX.exe --setup-all` sets up every supported game that it finds, with the same steps as the Games page and without a window. `--remove-all` puts the original files back in every game. `--list` shows each game and its state. Run it as administrator if a game folder needs it.
+
+In a command prompt, start it with `start /wait` to wait for the result. The exit code is 0 when done, 1 when a game failed and 2 when the command did not start. The log is `UnhobbleX-data\setup.log`.
+
 UnhobbleX needs Windows, .NET Framework 4.x and Windows PowerShell. So far I've tested on Win10 and 11.
 
 **Just installed the game?** You may need to start it once so it writes its settings, close it, then press **Rescan Games**. If the panel can't read the effects setting, check it in the game. Borderlands 2 needs PhysX Effects on Medium or High, Metro needs Advanced PhysX on, Mafia II needs APEX PhysX on Medium or High, and the Arkham games need PhysX on Normal or High.
@@ -144,11 +152,13 @@ Files, scripts and logs still use the internal mode names off, exact, enhanced a
 
 ## Update and remove
 
-**Update:** close your games, extract the newer ZIP over your UnhobbleX folder (your `UnhobbleX-data` folder stays), run UnhobbleX.exe and use **UnhobbleX update** or the actions on the Games page.
+**Update:** close your games, extract the newer ZIP over your UnhobbleX folder (your `UnhobbleX-data` folder stays), run UnhobbleX.exe and use **UnhobbleX update** or the actions on the Games page. If you used the setup program, run the newer setup program instead.
 
 **Remove:** close the game and choose **Details → Remove UnhobbleX**. This restores the original loader (or removes the one UnhobbleX added), along with the private PhysX copies and bridges it installed. Shared SDKs and other mods are left alone. PhysX effects that setup turned on stay on; the previous settings files are kept next to them as `.unhobblex.bak` if you want to go back.
 
-**Remove completely:** press **Remove all** on the Games page first, then delete the UnhobbleX folder. UnhobbleX keeps nothing in AppData or the registry. In the game folders, Remove leaves only its backup of the original loader (`PhysXLoader.dll.orig`) and the `.unhobblex.bak` settings copies. If you set PhysX to the CPU for UnhobbleX, you can switch it back in NVIDIA Control Panel.
+**Remove completely:** press **Remove all** on the Games page first, then delete the UnhobbleX folder. The ZIP keeps nothing in AppData or the registry. In the game folders, Remove leaves only its backup of the original loader (`PhysXLoader.dll.orig`) and the `.unhobblex.bak` settings copies. If you set PhysX to the CPU for UnhobbleX, you can switch it back in NVIDIA Control Panel.
+
+**Remove after the setup program:** open **Apps and Features**, choose UnhobbleX and click **Uninstall**. The uninstaller puts the original files back in every game first. It asks before it deletes `UnhobbleX-data`. The setup program writes one uninstall entry in the registry. Nothing else of UnhobbleX writes there.
 
 Steam's Verify can replace the loader with the original; just run setup again afterwards. If setup reports a failure, don't assume it worked: check that game's row, then retry, update or remove.
 
