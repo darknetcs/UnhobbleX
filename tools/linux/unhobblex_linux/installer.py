@@ -26,7 +26,7 @@ MISSING, ORIGINAL, CURRENT, OUTDATED = "missing", "original", "current", "outdat
 
 class GameDef:
     def __init__(self, name, steam_dir, tail, exe, app_id=0, local_core=False, system_loader=False, runtime="2.8.3", cloth=False,
-                 bundled=None, effects="", effects_partial=None, hint=None, download=None, aside=(), dxvk=None):
+                 bundled=None, effects="", effects_partial=None, hint=None, download=None, aside=(), dxvk=None, below=False):
         self.name, self.steam_dir, self.tail, self.exe, self.app_id = name, steam_dir, tail, exe, app_id
         self.local_core = local_core            # the game ships its own PhysXCore.dll next to the loader (else: the runtime installed in its prefix)
         self.system_loader = system_loader      # the original install may have no local loader DLL
@@ -35,6 +35,10 @@ class GameDef:
         self.download = download                # the Bundle to fetch from NVIDIA and pin, for a game whose own installer holds the wrong PhysX build
         self.aside = aside                      # files of the game that setup renames to <name>.orig, so the pinned PhysX is used
         self.dxvk = dxvk                        # (option, value) the game needs in dxvk.conf next to its exe
+        self.below = below                      # the loader's folder is one below the one with the exe and the other PhysX DLLs
+
+    def exe_dir(self, directory):
+        return os.path.dirname(directory.rstrip("/")) if self.below else directory
 
 
 class Bundle:
@@ -69,6 +73,8 @@ DEFS = [
             effects="debris, paper and smoke particles", hint="Launcher → Graphics → Hardware Accelerated PhysX: Normal or High"),
     GameDef("The Bureau: XCOM Declassified", "The Bureau", "Binaries/Win32", "TheBureau.exe", 65930, local_core=True,
             effects="particle and liquid effects", hint="Advanced graphics options → PhysX Particles: on"),
+    GameDef("Alice: Madness Returns", "Alice Madness Returns", "Game/Alice2/Binaries/Win32/PhysXLocal", "AliceMadnessReturns.exe", 19680, local_core=True,
+            below=True, effects="ink, shards and cloth"),
     # The Steam version has no PhysXLoader.dll in Binaries (only Binaries/PhysXLocal/): the exe takes the system's, from the PhysX System Software Steam
     # installs at the first start, so UnhobbleX adds its loader to Binaries (the game folder comes first in the DLL search) and Remove deletes it again.
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
@@ -84,6 +90,7 @@ CORE_BL2, CORE_283_NEW, CORE_283_OLD, CORE_BL2_CRC = 4318208, 4788776, 3032416, 
 CORE_LAST_LIGHT, CORE_LAST_LIGHT_CRC = 3421504, 0x31808860
 CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC = 3569000, 0x0048B81F
 CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
+CORE_ALICE, CORE_ALICE_CRC = 3567104, 0xC5BC4653
 CORE_ARKHAM, CORE_ARKHAM_CRC = 4113760, 0xE7E0E2FA
 CORE_ARKHAM58, CORE_ARKHAM58_CRC = 5827112, 0xC20196E2
 CORE_ARKHAM33, CORE_ARKHAM33_CRC = 4543768, 0xAB09441A
@@ -249,7 +256,7 @@ def remember_folder(directory):
 
 def _is_game_dir(d, directory):
     try:
-        exe = ci_join(directory, d.exe)
+        exe = ci_join(d.exe_dir(directory), d.exe)
         if not os.path.isfile(exe) or (not d.system_loader and not os.path.isfile(os.path.join(directory, "PhysXLoader.dll"))):
             return False
         if d.app_id not in (50130, 50280):
@@ -265,7 +272,8 @@ def _is_game_dir(d, directory):
 
 
 def _candidates(d, folder):
-    return [folder, ci_join(folder, d.tail)] if d.tail else [folder]
+    out = [folder, ci_join(folder, d.tail)] if d.tail else [folder]
+    return out + [ci_join(folder, os.path.basename(d.tail))] if d.below else out      # also the exe's own folder
 
 
 def identify(folder):
@@ -426,7 +434,7 @@ def save_startup(g, enabled, threads):
 
 
 # ---------------------------------------------------------------- the game's own PhysX effects setting
-# Borderlands 2 and both Arkhams (UE3 ini, PhysXLevel 0 = off), Mirror's Edge (TdEngine.ini PhysXEnhanced=True/False), both Metros (user.cfg,
+# Borderlands 2, both Arkhams and Alice (UE3 ini, PhysXLevel 0 = off), Mirror's Edge (TdEngine.ini PhysXEnhanced=True/False), both Metros (user.cfg,
 # ph_advanced_physX) and Mafia II (APEX PhysX in its binary profile.dat).  All inside the game's prefix; the games write them on exit, so they
 # are changed only while the game is closed, and the first change keeps a copy as <file>.unhobblex.bak.
 def _mafia2(d):
@@ -434,7 +442,8 @@ def _mafia2(d):
 
 
 def reads_effects(d):
-    return d.exe in ("Borderlands2.exe", "ShippingPC-BmGame.exe", "BatmanAC.exe", "metro2033.exe", "MetroLL.exe", "MirrorsEdge.exe") or _mafia2(d)
+    return d.exe in ("Borderlands2.exe", "ShippingPC-BmGame.exe", "BatmanAC.exe", "metro2033.exe", "MetroLL.exe", "MirrorsEdge.exe",
+                     "AliceMadnessReturns.exe") or _mafia2(d)
 
 
 def _setting_files(g):
@@ -449,6 +458,8 @@ def _setting_files(g):
             out.append(ci_join(docs, "Square Enix/Batman Arkham Asylum GOTY/BmGame/Config/BmEngine.ini"))
         elif d.exe == "BatmanAC.exe":        # the launcher's choice (UserEngine.ini, UTF-16) is applied over BmEngine.ini at start: both must say on
             out += [ci_join(docs, "WB Games/Batman Arkham City GOTY/BmGame/Config", n) for n in ("UserEngine.ini", "BmEngine.ini")]
+        elif d.exe == "AliceMadnessReturns.exe":
+            out.append(ci_join(docs, "My Games/Alice Madness Returns/AliceGame/Config/AliceEngine.ini"))
         elif d.exe == "metro2033.exe":
             out.append(ci_join(local, "4A Games/Metro 2033/user.cfg"))
         elif d.exe == "MetroLL.exe":
@@ -642,7 +653,7 @@ def _sized(path, size, crc):
 def _check_core(g):
     g.core_ok, g.runtime_missing = False, False
     d = g.d
-    local = os.path.join(g.dir, "PhysXCore.dll")
+    local = os.path.join(d.exe_dir(g.dir), "PhysXCore.dll")
     try:
         if d.local_core:
             if not os.path.isfile(local):
@@ -662,6 +673,11 @@ def _check_core(g):
             elif d.exe == "TheBureau.exe":
                 if _sized(local, CORE_BUREAU, CORE_BUREAU_CRC):
                     g.core_ok, g.core_text = True, "PhysX 2.8.4.8 supported (new, little tested): particle collision and SPH threading."
+                else:
+                    g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
+            elif d.exe == "AliceMadnessReturns.exe":
+                if _sized(local, CORE_ALICE, CORE_ALICE_CRC):
+                    g.core_ok, g.core_text = True, "PhysX 2.8.4.4 supported (new, little tested): particle collision and SPH threading."
                 else:
                     g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
             elif _sized(local, CORE_BL2, CORE_BL2_CRC):
