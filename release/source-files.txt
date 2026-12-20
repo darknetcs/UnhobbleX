@@ -57,6 +57,7 @@ loader/me_glass_impl.h
 loader/me_particle_budget_impl.h
 loader/me_punch_impl.h
 loader/me_punch_policy.h
+loader/overlay_dxgi_test.c
 loader/par.c
 loader/par_273.c
 loader/par_273.h
