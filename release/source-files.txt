@@ -34,6 +34,7 @@ loader/apex_jet_test.c
 loader/apex_particles_test.c
 loader/bl2_contact_test.c
 loader/city_field_test.c
+loader/cryo_water_test.c
 loader/sph_pairs_test.c
 loader/bl2_adaptive_goo.h
 loader/bl2_goo_interactions.h
