@@ -59,6 +59,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | Borderlands 2 | Works (Direct3D 9), including the UnhobbleX+ effects. |
 | Mirror's Edge | Works in UnhobbleX and UnhobbleX+ (Direct3D 9). UnhobbleX Max not tested yet. |
 | Cryostasis Tech Demo (Lutris) | Works (Direct3D 11). Heavy water steps: 28-34 ms of physics work done in about 3-4 ms. |
+| The Bureau: XCOM Declassified | Works (Direct3D 10). With a 120 fps limit: 11-13 fps in Original PhysX against 115-120 in UnhobbleX at the green reactor, 15-17 against about 120 at the chasm with the hypercube. |
 
 ## Supported games
 
@@ -71,6 +72,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Metro: Last Light (original) | Works, though Redux isn't supported yet. |
 | Batman: Arkham Asylum GOTY (Steam) | Particle/fluid collision and cloth. Uses the bundled PhysX. |
 | Batman: Arkham City GOTY (Steam) | Particle/fluid collision, SPH, and cloth. UnhobbleX+ simplifies dense smoke and lowers cloth update rate (experimental). |
+| The Bureau: XCOM Declassified (Steam) | Particle/fluid collision, SPH, and APEX particle effects. Set up from the Linux panel; not tested on Windows yet. |
 | Mafia II Classic (Steam) | Particles and cloth on the bundled 2010 PhysX build. |
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |
 | Mirror's Edge | Mostly works, though some frame spikes still. |
