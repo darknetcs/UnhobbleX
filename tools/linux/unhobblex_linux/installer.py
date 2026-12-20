@@ -74,7 +74,7 @@ DEFS = [
     GameDef("The Bureau: XCOM Declassified", "The Bureau", "Binaries/Win32", "TheBureau.exe", 65930, local_core=True,
             effects="particle and liquid effects", hint="Advanced graphics options → PhysX Particles: on"),
     GameDef("Alice: Madness Returns", "Alice Madness Returns", "Game/Alice2/Binaries/Win32/PhysXLocal", "AliceMadnessReturns.exe", 19680, local_core=True,
-            below=True, effects="ink, shards and cloth"),
+            below=True, effects="ink and shards"),
     # The Steam version has no PhysXLoader.dll in Binaries (only Binaries/PhysXLocal/): the exe takes the system's, from the PhysX System Software Steam
     # installs at the first start, so UnhobbleX adds its loader to Binaries (the game folder comes first in the DLL search) and Remove deletes it again.
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
