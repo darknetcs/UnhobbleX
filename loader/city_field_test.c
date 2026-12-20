@@ -1,4 +1,4 @@
-// city_field_test.c - compares par_city_field.c with the original force field loops of Batman: Arkham City's PhysXCore.dll, bit for bit, and times both.
+// city_field_test.c - compares par_city_field.c with the original force field loops of the PhysXCore.dll of Batman: Arkham City or Alice: Madness Returns, bit for bit, and times both.
 // Not part of the loader.  Build (Linux, as build.sh): clang-cl ... city_field_test.c ; run: city_field_test.exe <PhysXCore.dll> <a copy of it> [seconds] [sse] [seed]
 // The loops are in the middle of 11B4F0, so the test makes the stack frame they expect, jumps in, and comes back where they end.  The first DLL keeps its own
 // loops; the hooks go into the second one.
@@ -9,7 +9,7 @@
 #include "par_city_field.c"
 static ParCtl g_c; ParCtl* g_ctl = &g_c;
 void logf_(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
-static unsigned g_seed = 12345;
+static unsigned g_seed = 12345, g_d;                                       // g_d: how far Alice: Madness Returns has the same code from Arkham City's place
 static unsigned rnd(void) { g_seed ^= g_seed << 13; g_seed ^= g_seed >> 17; g_seed ^= g_seed << 5; return g_seed; }
 static float rf(float a, float b) { return a + (b - a) * (float)(rnd() >> 8) / 16777216.0f; }
 static double ms(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t.QuadPart * 1e3 / f.QuadPart; }
@@ -88,7 +88,7 @@ static void build(Side* s, int c, int cloth, unsigned n, unsigned ps, unsigned v
     for (int g = 0; g < groups; ++g) for (unsigned char** e = s->lists[g][0]; e < s->lists[g][1]; ++e) if (*e == s->group[own]) *e = s->group[(own + 1) % groups];
     *(void**)(s->field + 0x14) = s->scene; *(void**)(s->scene + 0x44) = s->stats; *(unsigned char***)(s->field + 0xA4) = s->groups; *(unsigned char***)(s->field + 0xA8) = s->groups + groups; *(void**)(s->field + 0xB0) = s->listp; *(void**)(s->field + 0xC8) = &s->kernel;
     s->kernel.vt = s->kernel_vt; s->kernel.state = rnd(); s->kernel.hash = s->kernel.calls = 0; s->kernel.kind = timing;
-    unsigned kinds[4] = { 0x11AEF0, 0x11AAC0, 0x11A6E0, 0x11A4C0 }, kind = timing ? timing == 1 ? 1 : 0 : rnd() % 8 == 0 ? 2 + rnd() % 2 : rnd() % 2; float R[9], a = rf(0, 6.3f), b = rf(0, 6.3f), ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+    unsigned kinds[4] = { 0x11AEF0 + g_d, 0x11AAC0 + g_d, 0x11A6E0 + g_d, 0x11A4C0 + g_d }, kind = timing ? timing == 1 ? 1 : 0 : rnd() % 8 == 0 ? 2 + rnd() % 2 : rnd() % 2; float R[9], a = rf(0, 6.3f), b = rf(0, 6.3f), ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
     R[0] = ca * cb; R[1] = -sa; R[2] = ca * sb; R[3] = sa * cb; R[4] = ca; R[5] = sa * sb; R[6] = -sb; R[7] = 0; R[8] = cb; if (c % 6 == 0) { memset(R, 0, sizeof(R)); R[0] = R[4] = R[8] = 1; } if (!timing && c % 29 == 0) R[rnd() % 9] = weird();
     memcpy(&F(s, 0x140), R, 36); for (int i = 0; i < 3; ++i) F(s, 0x11C - i * 4) = c % 4 ? rf(-2, 2) : 0;
     U(s, 0x58) = (unsigned)(size_t)s->base + kinds[kind]; U(s, 0x54) = 0; U(s, 0x24) = own; U(s, 0x0C) = (unsigned)(size_t)g_p; U(s, 0x14) = (unsigned)(size_t)s->out;
@@ -105,16 +105,16 @@ static void particles(int c, unsigned n, unsigned ps, unsigned vs, int cloth)
         if (c % 11 == 0 && rnd() % 10 == 0) (rnd() & 1 ? p : v)[rnd() % 3] = weird();
     }
 }
-static void run(Side* s, int cloth, unsigned n) { enter(s->base + (cloth ? 0x11C31A : 0x11BEDC), s->frame + 0x300, s->field, (void*)0x1234, n); }
+static void run(Side* s, int cloth, unsigned n) { enter(s->base + (cloth ? 0x11C31A : 0x11BEDC) + g_d, s->frame + 0x300, s->field, (void*)0x1234, n); }
 static int same(const float* a, const float* b, int n) { for (int i = 0; i < n; ++i) if (bits(a[i]) != bits(b[i])) return 0; return 1; }
 
 int main(int argc, char** argv)
 {
     for (int i = 0; i < 2; ++i) {
         unsigned char* b = argc > 2 ? (unsigned char*)LoadLibraryExA(argv[1 + i], NULL, DONT_RESOLVE_DLL_REFERENCES) : NULL; DWORD old; if (!b) { printf("cannot load the DLLs\n"); return 2; }
-        g_s[i].base = b; g_s[i].sphere_vt[3] = b + 0x114C00; g_s[i].half_vt[3] = (void*)halfspace; g_s[i].kernel_vt[2] = (void*)kernel;
-        if (i) { g_c.enabled = 1; g_c.threads = 16; g_c.log_stats = 1; strcpy(g_c.dir, "Z:\\nowhere\\"); par_city_field_install(b); if (!g_on) return 2; }
-        for (int k = 0; k < 2; ++k) { unsigned char* at = b + (k ? 0x11C44C : 0x11C01A); VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old); at[0] = 0xE9; *(int*)(at + 1) = (int)((unsigned char*)leave_ - (at + 5)); }
+        g_d = memcmp(b + 0x11C01A + ALICE_FIELD, "\x8B\x4D\xEC\x8B\x55\x98\x33\xC0", 8) ? 0 : ALICE_FIELD; g_s[i].base = b; g_s[i].sphere_vt[3] = b + 0x114C00 + g_d; g_s[i].half_vt[3] = (void*)halfspace; g_s[i].kernel_vt[2] = (void*)kernel;
+        if (i) { g_c.enabled = 1; g_c.threads = 16; g_c.log_stats = 1; strcpy(g_c.dir, "Z:\\nowhere\\"); par_city_field_install(b, g_d ? PC_GAME_ALICE : PC_GAME_ARKHAM_CITY); if (!g_on) return 2; }
+        for (int k = 0; k < 2; ++k) { unsigned char* at = b + (k ? 0x11C44C : 0x11C01A) + g_d; VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old); at[0] = 0xE9; *(int*)(at + 1) = (int)((unsigned char*)leave_ - (at + 5)); }
     }
     if (g_s[0].base == g_s[1].base) { printf("the second DLL has to be another file\n"); return 2; }
     double secs = argc > 3 ? atof(argv[3]) : 20; if (argc > 4 && !strcmp(argv[4], "sse")) g_wide = 0; unsigned seed = argc > 5 ? atoi(argv[5]) | 1 : 12345; printf("%d lanes\n", g_wide ? 8 : 4);

@@ -380,7 +380,7 @@ static DWORD WINAPI fps_thread(LPVOID unused)
     for (;;) {
         Sleep(100);
         g_ctl->clock_ms = par_ctl_now_ms();
-        par_prof_poll(g_ctl->dir, par_is_283() || g_ctl->game == PC_GAME_ARKHAM_CITY ? 1 : g_ctl->game == PC_GAME_CRYO ? 2 : 0);   // 2.8.4 keeps the 2.8.3 scene slots (checked against the SDK headers)
+        par_prof_poll(g_ctl->dir, par_is_283() || g_ctl->game == PC_GAME_ARKHAM_CITY || g_ctl->game == PC_GAME_ALICE ? 1 : g_ctl->game == PC_GAME_CRYO ? 2 : 0);   // 2.8.4 keeps the 2.8.3 scene slots (checked against the SDK headers)
         mafia_debris_poll();
         { extern void par_apex_jet_poll(void); par_apex_jet_poll(); }    // hooks APEX's jet field sampler once the game has loaded it (par_apex_jet.c)
         { extern void par_273_timing_poll(void); par_273_timing_poll(); }

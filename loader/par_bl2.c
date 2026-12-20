@@ -48,6 +48,8 @@ static const Bl2Build g_builds[] = {
     { "2.8.4.6 (Arkham City, 3,569,000 bytes)", 3569000, 0x0048B81Fu, 0x237070, 0x237222, 0x236850, 0x02AF60, 0xE524, 0x1012B0, 0x14C, PC_GAME_ARKHAM_CITY, 0 },
     // The Bureau: XCOM Declassified's own core (Binaries\Win32): collision, SPH and read-only createFluid diagnostics.
     { "2.8.4.8 (The Bureau: XCOM Declassified, 4,029,440 bytes)", 4029440, 0xDD52B838u, 0x24DB00, 0x24DCB2, 0x24D2D0, 0x0379E0, 0xE52C, 0x117850, 0x184, PC_GAME_BUREAU, 0 },
+    // Alice: Madness Returns' own core (Binaries\Win32, the loader is in PhysXLocal below it): Arkham City's fluid code, instruction for instruction, at other addresses.
+    { "2.8.4.4 (Alice: Madness Returns, 3,567,104 bytes)", 3567104, 0xC5BC4653u, 0x235580, 0x235732, 0x234D60, 0x0377E0, 0xE524, 0x10D060, 0x14C, PC_GAME_ALICE, 0 },
 };
 #define MAX_WORKERS     31
 #define PKT_CELL        0x30            // packet+0x30 -> cell record {s16 x,y,z; u16 count @+6; u16 first @+8}
@@ -537,7 +539,7 @@ extern void par_bl2_sph_report(void);
 extern void par_city_cloth_budget_install(unsigned char* base);
 extern void par_bl2_contact_install(unsigned char* base, int game);
 extern void par_bl2_contact_report(void);
-extern void par_city_field_install(unsigned char* base);
+extern void par_city_field_install(unsigned char* base, int game);
 extern void par_city_field_report(void);
 
 void par_bl2_report(void)
@@ -630,7 +632,7 @@ int par_bl2_try_install(HMODULE core, int stats, int skip)
     par_bl2_sph_install(base, stats, bd->game);                             // SPH density/force passes (par_bl2_sph.c)
     if (bd->game == PC_GAME_ARKHAM_CITY) par_city_cloth_budget_install(base);
     par_bl2_contact_install(base, bd->game);                                     // contacts with meshes, vectorised (par_bl2_contact.c)
-    if (bd->game == PC_GAME_ARKHAM_CITY) par_city_field_install(base);           // force fields on particles and cloth (par_city_field.c)
+    if (bd->game == PC_GAME_ARKHAM_CITY || bd->game == PC_GAME_ALICE) par_city_field_install(base, bd->game);           // force fields on particles and cloth (par_city_field.c)
     logf_("par/bl2: hook installed in core %s (stage core+0x%X, packet core+0x%X), %s, %d threads total, serial below %d us predicted, task floor %d us, forced split above %d particles",
           bd->name, RVA_STAGE, RVA_PKT, g_ctl->enabled ? "ENABLED" : "dormant", g_ctl->threads, g_ctl->min_us, g_ctl->target_us, g_ctl->split_min);
     return 1;

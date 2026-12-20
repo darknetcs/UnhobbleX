@@ -194,6 +194,10 @@ static HMODULE load_module_as(const char* local, const char* name, unsigned ver)
     snprintf(pinned, sizeof(pinned), "%sUnhobbleX_PhysX\\v%u.%u.%u\\%s", g_dir, ver >> 24, (ver >> 16) & 0xff, (ver >> 8) & 0xff, name);
     int has_pinned = GetFileAttributesA(pinned) != INVALID_FILE_ATTRIBUTES;
     snprintf(path, sizeof(path), "%s%s", g_dir, local ? local : "");
+    if (local && GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {     // Alice: Madness Returns keeps the loader in PhysXLocal and the other PhysX DLLs one folder up
+        size_t n = strlen(g_dir);
+        if (n > 11 && !_stricmp(g_dir + n - 11, "PhysXLocal\\")) snprintf(path, sizeof(path), "%.*s%s", (int)(n - 11), g_dir, local);
+    }
     if (local && GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
         // A local file of another SDK line is not what the game asked for (Crazy Machines 2 asks for 2.7.5 and has a 2.8.4 core beside it).
         unsigned have = has_pinned ? file_major_minor(path) : 0;
