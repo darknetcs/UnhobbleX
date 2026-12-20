@@ -44,8 +44,8 @@ extern int par_core_file_matches(HMODULE core, unsigned bytes, unsigned expected
 #define QBYTES      0x114                     // the query object, as far as 009D30 and 008F70 read it
 #define MAXBLOCK    1024
 
-typedef void (__thiscall *sampler_fn)(void* self, const JetDesc* d);
-typedef unsigned (__thiscall *time_fn)(void* scene);
+typedef void (__fastcall *sampler_fn)(void* self, void* edx, const JetDesc* d);            // __thiscall, which MSVC has in C++ only: __fastcall with edx unused is the same call
+typedef unsigned (__fastcall *time_fn)(void* scene);
 
 static sampler_fn g_orig;
 
@@ -210,7 +210,7 @@ static int use_avx2(void)
 }
 
 // ---- pool: the blocks of one query
-typedef void (__thiscall *query_fn)(void* query);
+typedef void (__fastcall *query_fn)(void* query);
 static query_fn g_execute;
 static unsigned char *g_jetvt, *g_attrvt;                                  // NULL until the jets are hooked
 static void* volatile g_unknown;                                           // vtable of a sampler that kept a query on one thread, for the log
@@ -348,7 +348,7 @@ static void __fastcall hook_sampler(unsigned char* self, void* edx, const JetDes
     const unsigned char *o0 = (const unsigned char*)d->out, *o1 = o0 + n * 12, *p0 = d->pos, *p1 = p0 + n * d->stride + 12;
     int on = g_ctl->enabled && n && (o1 <= p0 || p1 <= o0);                // (output over the positions: the order would matter)
     double t0 = par_apex_now_us();
-    if (!on) g_orig(self, d);
+    if (!on) g_orig(self, NULL, d);
     else {
         void* scene = *(void**)(*(unsigned char**)(self + 4) + 0x40);
         JetCall c = { e, d->pos, d->stride, d->out, (float)((time_fn)(*(void***)scene)[0xAC / 4])(scene) };
@@ -357,7 +357,7 @@ static void __fastcall hook_sampler(unsigned char* self, void* edx, const JetDes
     count_call(0, on, n, par_apex_now_us() - t0, 0);
     if (on && g_check) {                                                   // PXPAR_JETCHECK=1: the original again, into its own buffer
         JetDesc r = *d; r.out = (float*)HeapAlloc(GetProcessHeap(), 0, n * 12);
-        if (r.out) { g_orig(self, &r); differ(r.out, d->out, n * 3); HeapFree(GetProcessHeap(), 0, r.out); }
+        if (r.out) { g_orig(self, NULL, &r); differ(r.out, d->out, n * 3); HeapFree(GetProcessHeap(), 0, r.out); }
     }
 }
 

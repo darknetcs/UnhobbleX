@@ -15,9 +15,9 @@
 
 extern void logf_(const char* fmt, ...);
 
-typedef char (__thiscall *contains_fn)(void* shape, const float* pos);
-typedef char (__thiscall *kernel_fn)(void* kernel, float* force, float* torque, const float* pos, const float* vel);
-typedef void (__thiscall *frame_fn)(void* self, float* force, float* torque, const float* frame, const float* pos, const float* vel, void* kernel);
+typedef char (__fastcall *contains_fn)(void* shape, void* edx, const float* pos);         // __thiscall, which MSVC has in C++ only: __fastcall with edx unused is the same call
+typedef char (__fastcall *kernel_fn)(void* kernel, void* edx, float* force, float* torque, const float* pos, const float* vel);
+typedef void (__fastcall *frame_fn)(void* self, void* edx, float* force, float* torque, const float* frame, const float* pos, const float* vel, void* kernel);
 enum { CARTESIAN, SPHERICAL, OTHER };
 typedef struct Work {
     const unsigned char *field, *pos, *vel; unsigned index, ps, vs, n; int all, kind;                     // ps, vs: bytes from one particle to the next; all: the packet is inside as a whole

@@ -44,7 +44,7 @@ static __declspec(naked) void leave_(void)
 // A kernel with everything that can go wrong: a state that depends on the order, results that depend on every argument, forces it leaves alone, a zero answer.
 typedef struct Kernel { void** vt; unsigned state, hash, calls; int kind; } Kernel;
 static unsigned bits(float f) { return f != f ? 0x7FC00000 : *(unsigned*)&f; }
-static char __thiscall kernel(Kernel* k, float* f, float* t, const float* p, const float* v)
+static char __fastcall kernel(Kernel* k, void* edx, float* f, float* t, const float* p, const float* v)
 {
     ++k->calls; if (k->kind == 1) { float r = (float)(k->calls & 255); f[0] = p[0] * r - v[0]; f[1] = v[1] + r; f[2] = p[2] - v[2] * r; return 1; }      // a quick one for the timing
     for (int i = 0; i < 3; ++i) k->hash = ((((k->hash * 31 + bits(p[i])) * 31 + bits(v[i])) * 31 + bits(f[i])) * 31) + bits(t[i]);
@@ -54,7 +54,7 @@ static char __thiscall kernel(Kernel* k, float* f, float* t, const float* p, con
     if (k->state >> 24 == 9) f[0] = f[0] - f[0]; if (k->state >> 24 == 10) f[2] = -0.f;
     return (char)(1 + (k->state >> 20 & 0x7E));
 }
-static char __thiscall halfspace(void* s, const float* p) { const float* c = (const float*)((char*)s + 0x54); return c[0] * p[0] + c[1] * p[1] + c[2] * p[2] < c[3] ? 2 : 0; }        // a shape the loader does not know
+static char __fastcall halfspace(void* s, void* edx, const float* p) { const float* c = (const float*)((char*)s + 0x54); return c[0] * p[0] + c[1] * p[1] + c[2] * p[2] < c[3] ? 2 : 0; }        // a shape the loader does not know
 
 enum { MAXP = 4096, GROUPS = 6, SHAPES = 4 };
 typedef struct Side {                                                      // everything one DLL works on

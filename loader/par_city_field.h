@@ -44,7 +44,7 @@ TGT static unsigned FN(in_group)(const unsigned char* g, const unsigned char* po
         if (contains == g_sphere) {                                        // 114C00
             const float* c = (const float*)(s[i] + 0x54); VF dx = V_SUB(V_SET(c[0]), x), dy = V_SUB(V_SET(c[1]), y), dz = V_SUB(V_SET(c[2]), z);
             in = V_BITS(V_GE(V_SET(c[3]), SUM3(dz, dz, dy, dy, dx, dx))) & left;
-        } else for (unsigned m = left; m; m &= m - 1) { unsigned long k; _BitScanForward(&k, m); if (((contains_fn)contains)(s[i], (const float*)(pos + k * stride))) in |= 1u << k; }
+        } else for (unsigned m = left; m; m &= m - 1) { unsigned long k; _BitScanForward(&k, m); if (((contains_fn)contains)(s[i], NULL, (const float*)(pos + k * stride))) in |= 1u << k; }
         found |= in; left &= ~in;
     }
     return found;
@@ -78,7 +78,7 @@ TGT static unsigned FN(run)(const Work* w)                                 // re
         if (w->kind == OTHER) {
             for (unsigned m = in; m; m &= m - 1) {
                 unsigned long i; _BitScanForward(&i, m); float* f = out + i * 3; float torque[3] = { 0, 0, 0 };
-                w->frame_fn(w->frame_this, f, torque, R, (const float*)(p + i * w->ps), (const float*)(v + i * w->vs), kernel);
+                w->frame_fn(w->frame_this, NULL, f, torque, R, (const float*)(p + i * w->ps), (const float*)(v + i * w->vs), kernel);
                 f[0] *= w->scale; f[1] *= w->scale; f[2] *= w->scale;
             }
             continue;
@@ -102,7 +102,7 @@ TGT static unsigned FN(run)(const Work* w)                                 // re
         unsigned none = 0;
         for (unsigned m = in; m; m &= m - 1) {
             unsigned long i; _BitScanForward(&i, m); float torque[3] = { 0, 0, 0 }, a[3] = { lp[0][i], lp[1][i], lp[2][i] }, b[3] = { lv[0][i], lv[1][i], lv[2][i] };
-            if (!force(kernel, out + i * 3, torque, a, b)) none |= 1u << i;
+            if (!force(kernel, NULL, out + i * 3, torque, a, b)) none |= 1u << i;
         }
         __declspec(align(32)) float g[3][W]; for (unsigned i = 0; i < W; ++i) for (int a = 0; a < 3; ++a) g[a][i] = i < k ? out[i * 3 + a] : 0;
         VF f0 = V_LOAD(g[0]), f1 = V_LOAD(g[1]), f2 = V_LOAD(g[2]), gx, gy, gz;

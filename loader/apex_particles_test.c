@@ -33,7 +33,7 @@ static void** buf(void* data) { void** p = (void**)get(4); *p = data; return p; 
 #define AT(p, off, t) (*(t*)((char*)(p) + (off)))
 static long long g_bytes; static int g_said; static unsigned g_fixed;                                                   // argument 6: particles per case, for times
 static double g_time[2][3]; static int g_cases[3]; static long long g_bad[3];
-typedef void (__thiscall *run_fn)(void* task);
+typedef void (__fastcall *run_fn)(void* task);
 static void both(int what, int c, run_fn orig, run_fn hook, void* task)
 {
     unsigned csr = _mm_getcsr(), mode = c % 3 == 1 ? csr | 0x8040 : c % 17 == 0 ? csr | 0x6000 : csr; double t;

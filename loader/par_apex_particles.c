@@ -83,7 +83,7 @@ static int grow(void** p, unsigned* have, unsigned want, unsigned item)    // on
 typedef struct V3 { float x, y, z; } V3;
 typedef float (__cdecl *move_fn)(const void* collision, const void* injectors, float dt, V3 gravity, V3 eye, unsigned fresh, unsigned from, unsigned to, void* pos, void* vel, void* ids,
                                  void* life, void* left, void* inj, void* normals, void* user, const void** field, unsigned* injector);
-typedef void (__thiscall *self_fn)(void* self);
+typedef void (__fastcall *self_fn)(void* self);
 typedef struct Move { move_fn fn; const unsigned char* a; const void *coll, *inj, *field; float dt; V3 grav, eye; unsigned old; } Move;
 static unsigned *g_from, *g_inj; static float* g_ben; static unsigned g_nfrom, g_ninj, g_nben;
 static self_fn g_sim;                                                      // the copy of 011B50
@@ -255,7 +255,7 @@ static int copy_move(void)                                                 // 01
 #define IOFX_RESIZE 0x01FA40
 #define MAXCELLS    255
 #define MAXPARTS    64
-typedef void (__thiscall *resize_fn)(void* array, unsigned n, const unsigned* fill);
+typedef void (__fastcall *resize_fn)(void* array, void* edx, unsigned n, const unsigned* fill);
 typedef struct Sort { const unsigned char *m, *od; unsigned cells; unsigned (*part)[MAXCELLS + 1]; unsigned block; } Sort;
 static unsigned g_part[MAXPARTS][MAXCELLS + 1];                            // counts of each block of particles, then where its next one goes; the last: without a volume
 static self_fn g_iofx_run; static void* g_iofx_rest;
@@ -318,15 +318,15 @@ static int sort_particles(unsigned char* m, double t0)                     // 0 
     B(m, 0x2E8) = !flag; { unsigned t = U(m, 0x2E0); U(m, 0x2E0) = U(m, 0x2E4); U(m, 0x2E4) = t; }
     if (!B(m, 0x2F0)) U(od, 0x11C) = B(m, 0x2F1) ? U(m, 0x88) : 0;
     resize_fn resize = (resize_fn)(g_iofx + IOFX_RESIZE); Sort s = { m, od, cells, g_part, block };
-    U(m, 0x58) = 0; resize(m + 0x54, cells, &zero);
+    U(m, 0x58) = 0; resize(m + 0x54, NULL, cells, &zero);
     unsigned parts = (n + block - 1) / block, *count = (unsigned*)P(m, 0x54), *start, *filled, sum = 0;
     memset(g_part, 0, parts * sizeof(g_part[0]));
     if (ids) par_apex_pool_run(volume_block, &s, ids, block, helpers, &work, &longest);
     for (unsigned p = 0; p < parts; ++p) for (unsigned c = 0; c < cells; ++c) count[c] += g_part[p][c];
-    U(m, 0x64) = 0; resize(m + 0x60, cells, &zero); start = (unsigned*)P(m, 0x60);
+    U(m, 0x64) = 0; resize(m + 0x60, NULL, cells, &zero); start = (unsigned*)P(m, 0x60);
     for (unsigned c = 0; c < cells; ++c) { start[c] = sum; sum += count[c]; }
     U(od, 0x118) = U(m, 0x78);
-    U(m, 0x70) = 0; resize(m + 0x6C, cells, &zero); filled = (unsigned*)P(m, 0x6C);
+    U(m, 0x70) = 0; resize(m + 0x6C, NULL, cells, &zero); filled = (unsigned*)P(m, 0x6C);
     if (in) {
         memset(g_part, 0, parts * sizeof(g_part[0]));
         par_apex_pool_run(tally_block, &s, in, block, helpers, &work, &longest);
@@ -357,7 +357,7 @@ static void __fastcall hook_sort(unsigned char* task)
 #define ACT_SPRITES 0x010850
 #define ABYTES      0x148                                                  // the actor object, as far as 010850 reads it
 #define MAXBLOCKS   512
-typedef void (__thiscall *sprites_fn)(void* actor, void* od, unsigned in_pub, unsigned in_priv, unsigned out_pub, unsigned out_priv, unsigned buffer);
+typedef void (__fastcall *sprites_fn)(void* actor, void* edx, void* od, unsigned in_pub, unsigned in_priv, unsigned out_pub, unsigned out_priv, unsigned buffer);
 typedef struct Seed { void** vt; unsigned seed; } Seed;                    // stands in for the scene, of which 010850 asks only the seed
 typedef struct Actor { __declspec(align(16)) unsigned char a[ABYTES]; unsigned char holder[0x48]; Seed seed; } Actor;
 typedef struct Bounds { float v[6]; int odd; } Bounds;
@@ -388,7 +388,7 @@ static void run_sprites(const Sprites* s, unsigned slot, unsigned first, unsigne
 {
     unsigned char* c = g_actor[slot].a; const unsigned char* od = s->od;
     U(c, 0x138) = U(s->a, 0x138) + first; U(c, 0x13C) = n; g_actor[slot].seed.seed = seed;
-    ((sprites_fn)(g_iofx + ACT_SPRITES))(c, (void*)od, U(od, 0x100), U(od, 0x10C), U(od, 0x104), U(od, 0x110), U(P(od, 0xA4), 0x10));
+    ((sprites_fn)(g_iofx + ACT_SPRITES))(c, NULL, (void*)od, U(od, 0x100), U(od, 0x10C), U(od, 0x104), U(od, 0x110), U(P(od, 0xA4), 0x10));
 }
 static void sprite_block(void* arg, unsigned slot, unsigned first, unsigned n)
 {
@@ -420,7 +420,7 @@ static int sprites(unsigned char* task, double t0)                         // 0 
     for (int i = 0; i < SLOTS && i <= helpers; ++i) {
         Actor* c = &g_actor[i]; memcpy(c->a, a, 0x140); c->seed.vt = g_seed_vt; *(void**)(c->holder + 0x44) = &c->seed; *(void**)(c->a + 0x78) = c->holder;
     }
-    unsigned seed = ((unsigned (__thiscall*)(void*))(*(void***)scene)[0xC4 / 4])(scene);
+    unsigned seed = ((unsigned (__fastcall*)(void*))(*(void***)scene)[0xC4 / 4])(scene);
     if (draws) for (unsigned i = 0; i < n;) {                              // new particles, in order; they draw from the seed one after the other
         unsigned from = i; while (i < n && s.in[s.list[i]] >> 31) ++i;
         if (i > from) { run_sprites(&s, 0, from, i - from, seed); for (unsigned k = (i - from) * draws; k; --k) seed = seed * 0x41C64E6Du + 0x3039; }

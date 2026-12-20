@@ -17,7 +17,7 @@ static unsigned rnd(void) { g_seed ^= g_seed << 13; g_seed ^= g_seed >> 17; g_se
 static float rf(float a, float b) { return a + (b - a) * (float)(rnd() >> 8) / 16777216.0f; }
 static unsigned __fastcall get_time(void* self, void* edx) { return g_time; }
 static double ms(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t.QuadPart * 1e3 / f.QuadPart; }
-typedef void (__thiscall *sampler_fn)(void*, const JetDesc*);
+typedef void (__fastcall *sampler_fn)(void*, void*, const JetDesc*);
 static void pose(float* m)                                                 // a random rotation and translation
 {
     float q[4], l = 0; for (int i = 0; i < 4; ++i) { q[i] = rf(-1, 1); l += q[i] * q[i]; } l = 1 / (float)sqrt(l + 1e-9f); for (int i = 0; i < 4; ++i) q[i] *= l;
@@ -58,7 +58,7 @@ int main(int argc, char** argv)
     double secs = argc > 3 ? atof(argv[3]) : 20;
     g_ctl->enabled = 1; g_ctl->threads = 12; g_ctl->min_us = 0; g_ctl->target_us = 1;
     sampler_fn orig = (sampler_fn)((char*)m + 0xF410); par_apex_jet_poll();
-    sampler_fn jet = *(sampler_fn*)((char*)m + 0x56A68); void(__thiscall *oexec)(void*) = (void*)((char*)q + 0x9D30); void(__thiscall *run)(void*) = *(void**)((char*)q + 0x50938);
+    sampler_fn jet = *(sampler_fn*)((char*)m + 0x56A68); void(__fastcall *oexec)(void*) = (void*)((char*)q + 0x9D30); void(__fastcall *run)(void*) = *(void**)((char*)q + 0x50938);
     if (jet == orig || (char*)run == (char*)q + 0xECC0) { printf("not hooked\n"); return 2; }
     static void* vt[64]; vt[0xAC / 4] = (void*)get_time; void* scene[1] = { vt }; unsigned char holder[0x60] = { 0 }; *(void**)(holder + 0x40) = scene;
     for (int i = 0; i < NJ; ++i) *(void**)(self[i] + 4) = holder;
@@ -70,7 +70,7 @@ int main(int argc, char** argv)
         g_time = c % 7 == 0 ? rnd() : rnd() % 4000000; float range = c % 4 == 0 ? 1.f : 60.f;
         for (unsigned i = 0; i < n; ++i) { float* p = (float*)(pos + i * stride); for (int k = 0; k < 3; ++k) p[k] = rf(-range, range); if (c % 13 == 0) p[rnd() % 3] = odd[rnd() % 10]; }   // cell corners, ties, overflow
         JetDesc d = { n, stride, 0, pos, 0, 0, a }; memset(a, 0x55, n * 12 + 12); memset(b, 0x55, n * 12 + 12);
-        setcsr(c); orig(self[0], &d); d.out = b; jet(self[0], &d); _mm_setcsr(csr);
+        setcsr(c); orig(self[0], NULL, &d); d.out = b; jet(self[0], NULL, &d); _mm_setcsr(csr);
         bad += compare(a, b, n * 3 + 3, "jet", c); vals += n * 3;
     }
     printf("jets: %d cases, %lld values, %lld differ\n", c, vals, bad);
