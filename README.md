@@ -56,7 +56,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | Metro 2033 | Works (Direct3D 11). Light physics in the levels tested, 150-200 fps. |
 | Metro: Last Light | Works (Direct3D 11). About 19 fps in Original PhysX against 120-135 fps in UnhobbleX in the same spot. |
 | Mafia II Classic | Works (Direct3D 9). Held at 40-50 fps by rendering, not physics, on the test system. |
-| Borderlands 2 | Works (Direct3D 9), including the UnhobbleX+ effects. |
+| Borderlands 2 | Works (Direct3D 9), including the UnhobbleX+ effects. Built-in benchmark, minimum / average: 26 / 68 fps in Original PhysX against 135 / 184 in UnhobbleX. |
 | Mirror's Edge | Works in UnhobbleX and UnhobbleX+ (Direct3D 9). UnhobbleX Max not tested yet. |
 | Cryostasis Tech Demo (Lutris) | Works (Direct3D 11). Heavy water steps: 28-34 ms of physics work done in about 3-4 ms. |
 | The Bureau: XCOM Declassified | Works (Direct3D 10). With a 120 fps limit: 11-13 fps in Original PhysX against 115-120 in UnhobbleX at the green reactor, 15-17 against about 120 at the chasm with the hypercube. |

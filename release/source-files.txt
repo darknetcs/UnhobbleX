@@ -33,6 +33,7 @@ assets/readme/video.webp
 loader/apex_jet_test.c
 loader/apex_particles_test.c
 loader/bl2_contact_test.c
+loader/sph_pairs_test.c
 loader/bl2_adaptive_goo.h
 loader/bl2_goo_interactions.h
 loader/bl2_liquid_pressure.h
@@ -84,6 +85,8 @@ loader/par_bl2_live_sparks.c
 loader/par_bl2_ownfluid.cpp
 loader/par_bl2_scene.c
 loader/par_bl2_sph.c
+loader/par_bl2_sph_pairs.c
+loader/par_bl2_sph_pairs.h
 loader/city_sph_capture.h
 loader/par_bl2_ue3.c
 loader/par_bl2_ue3.h
