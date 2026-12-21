@@ -23,8 +23,11 @@
 #include <windows.h>
 #include <float.h>
 #include <emmintrin.h>
+#include <immintrin.h>
+#include <intrin.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 // a*b+c must stay two rounded operations, as on the x87 (no fused multiply-add, whatever the target)
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -273,6 +276,222 @@ static int tri_no_write(const unsigned char* self, const unsigned char* p, const
     return tri_full(self, p, T);
 }
 
+// ---- the triangle list, two triangles at a time ----
+// Everything in the fast path above that depends only on the triangle (the box of its parallelogram, the triangle's share of the margin, the normal
+// e1 x e2, which the original computes the same way) is computed once per list (the list is the packet's: core+0x2AD6E0 fills it once per packet,
+// and every particle of the packet runs it). Per particle and triangle there remain the "away" test and the two plane-crossing tests, here with SSE2
+// for two triangles at once (kept side by side, 208 bytes a pair) and the same operations in the same order, so the same values; the margin is the fast path's own (any margin at least a
+// hundred times the rounding error will do: here the margins are folded into the cached box, lo - 1e-6 (|v|+|e|+|f|) and hi + the same, and into the
+// particle's B -/+ (2R (1 + 1e-6) + 1e-6 |B| + 1e-37); the roundings of those sums, below 2^-52 of the values, change the margin by nothing that
+// matters). A triangle that is not decided here goes through tri_no_write and, on a contact, the original; the
+// original can move the particle (A, B), so after every call of the original the particle is read again and the next triangle decided anew.
+typedef struct TriPair { __m128d lo[3], hi[3], n[3], v[3], ok; } TriPair;            // two triangles, lane 0 and lane 1
+typedef struct TriCache { const unsigned char* tri; unsigned n, serial, cap; TriPair* d; void* mem; int wide; } TriCache;   // cap in bytes; wide: TriQuads
+static int g_tri_avx;                                   // the four-at-a-time AVX path (tri_avx_init: CPU and OS support it, PXPAR_NOAVX not set)
+static void tri_fill_quads(TriCache* c, const unsigned char* list, unsigned n);
+static int tri_cache_fill(TriCache* c, const unsigned char* list, unsigned n)
+{
+    const unsigned bytes = ((n + 3) / 4) * 4 * 104u;   // 104 bytes a triangle either way (TriPair: 2, TriQuad: 4)
+    if (c->cap < bytes) {
+        const unsigned cap = (bytes + 0x7FFF) & ~0x7FFFu; void* m = malloc(cap + 32);
+        if (!m) return 0;
+        free(c->mem); c->mem = m; c->d = (TriPair*)(((size_t)m + 31) & ~(size_t)31); c->cap = cap;
+    }
+    c->wide = g_tri_avx;
+    if (c->wide) { tri_fill_quads(c, list, n); c->tri = list; c->n = n; return 1; }
+    const unsigned pairs = (n + 1) / 2;
+    // two triangles a step. The box of the parallelogram: lo = v + min(e, 0) + min(f, 0), hi = v + max(e, 0) + max(f, 0) (in exact arithmetic the
+    // smallest and largest of the four corners; these two roundings are below 2^-52 of the values, nothing against the margin). The normal as in
+    // tri_no_write (the same products and differences, so the same values).
+    const __m128d zero = _mm_setzero_pd(), one = _mm_set1_pd(1.0), k6 = _mm_set1_pd(1e-6);
+    const __m128d absmask = _mm_castsi128_pd(_mm_set_epi32(0x7FFFFFFF, -1, 0x7FFFFFFF, -1));
+    const __m128 absf = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)), bigf = _mm_set1_ps(1e30f);
+    for (unsigned q = 0; q < pairs; ++q) {
+        const unsigned i = 2 * q; TriPair* o = &c->d[q];
+        const float* T0 = (const float*)(list + 0x24 * i);
+        const float* T1 = i + 1 < n ? (const float*)(list + 0x24 * (i + 1)) : T0;
+        // the nine floats of each: [0..3], [4..7] and [8] (no read past the triangle's 36 bytes), paired up lane by lane
+        const __m128 a0 = _mm_loadu_ps(T0), a1 = _mm_loadu_ps(T1), b0 = _mm_loadu_ps(T0 + 4), b1 = _mm_loadu_ps(T1 + 4);
+        const __m128 c01 = _mm_unpacklo_ps(_mm_load_ss(T0 + 8), _mm_load_ss(T1 + 8));
+        const __m128 al = _mm_unpacklo_ps(a0, a1), ah = _mm_unpackhi_ps(a0, a1), bl = _mm_unpacklo_ps(b0, b1), bh = _mm_unpackhi_ps(b0, b1);
+        __m128d x[9];
+        x[0] = _mm_cvtps_pd(al); x[1] = _mm_cvtps_pd(_mm_movehl_ps(al, al)); x[2] = _mm_cvtps_pd(ah); x[3] = _mm_cvtps_pd(_mm_movehl_ps(ah, ah));
+        x[4] = _mm_cvtps_pd(bl); x[5] = _mm_cvtps_pd(_mm_movehl_ps(bl, bl)); x[6] = _mm_cvtps_pd(bh); x[7] = _mm_cvtps_pd(_mm_movehl_ps(bh, bh));
+        x[8] = _mm_cvtps_pd(c01);
+        // finite and below 1e30 (a NaN fails), on the floats: lanes 0, 2 hold T0's values, 1, 3 T1's
+        const __m128 okf = _mm_and_ps(_mm_and_ps(_mm_cmplt_ps(_mm_and_ps(al, absf), bigf), _mm_cmplt_ps(_mm_and_ps(ah, absf), bigf)),
+                                      _mm_and_ps(_mm_cmplt_ps(_mm_and_ps(bl, absf), bigf), _mm_cmplt_ps(_mm_and_ps(bh, absf), bigf)));
+        const int mf = _mm_movemask_ps(okf), mc = _mm_movemask_ps(_mm_cmplt_ps(_mm_and_ps(c01, absf), bigf));
+        const int ok0 = (mf & 5) == 5 && (mc & 1), ok1 = i + 1 < n && (mf & 10) == 10 && (mc & 2);       // a missing second triangle: never decided
+        for (int k = 0; k < 3; ++k) {
+            const __m128d v = x[k], e = x[3 + k], f = x[6 + k];
+            const __m128d mt = _mm_mul_pd(k6, _mm_add_pd(_mm_add_pd(_mm_and_pd(v, absmask), _mm_and_pd(e, absmask)), _mm_and_pd(f, absmask)));
+            o->lo[k] = _mm_sub_pd(_mm_add_pd(_mm_add_pd(v, _mm_min_pd(e, zero)), _mm_min_pd(f, zero)), mt);
+            o->hi[k] = _mm_add_pd(_mm_add_pd(_mm_add_pd(v, _mm_max_pd(e, zero)), _mm_max_pd(f, zero)), mt);
+            o->v[k] = v;
+        }
+        const __m128d e1x = x[3], e1y = x[4], e1z = x[5], e2x = x[6], e2y = x[7], e2z = x[8];
+        o->n[0] = _mm_sub_pd(_mm_mul_pd(e1y, e2z), _mm_mul_pd(e1z, e2y));
+        o->n[1] = _mm_sub_pd(_mm_mul_pd(e1z, e2x), _mm_mul_pd(e1x, e2z));
+        o->n[2] = _mm_sub_pd(_mm_mul_pd(e1x, e2y), _mm_mul_pd(e1y, e2x));
+        o->ok = _mm_and_pd(_mm_castsi128_pd(_mm_set_epi32(ok1 ? -1 : 0, ok1 ? -1 : 0, ok0 ? -1 : 0, ok0 ? -1 : 0)), one);
+    }
+    c->tri = list; c->n = n;
+    return 1;
+}
+typedef void (*tri_orig_fn)(void* ctx, const unsigned char* self, unsigned char* p, const float* tri);
+// bit i of the result (i = 0, 1): triangle 2q + i writes nothing (decided with the particle as it is now)
+static __inline int tri_pair(const TriPair* t, const __m128d Bh[3], const __m128d A[3], const __m128d D[3], const __m128d Bl[3])
+{
+    __m128d away = _mm_or_pd(_mm_or_pd(_mm_cmpgt_pd(Bh[0], t->hi[0]), _mm_cmplt_pd(Bl[0], t->lo[0])),
+                             _mm_or_pd(_mm_or_pd(_mm_cmpgt_pd(Bh[1], t->hi[1]), _mm_cmplt_pd(Bl[1], t->lo[1])),
+                                       _mm_or_pd(_mm_cmpgt_pd(Bh[2], t->hi[2]), _mm_cmplt_pd(Bl[2], t->lo[2]))));
+    away = _mm_and_pd(away, _mm_cmpeq_pd(t->ok, _mm_set1_pd(1.0)));
+    if (!_mm_movemask_pd(away)) return 0;
+    const __m128d nx = t->n[0], ny = t->n[1], nz = t->n[2];
+    const __m128d num = _mm_add_pd(_mm_add_pd(_mm_mul_pd(_mm_sub_pd(t->v[1], A[1]), ny), _mm_mul_pd(_mm_sub_pd(t->v[0], A[0]), nx)), _mm_mul_pd(_mm_sub_pd(t->v[2], A[2]), nz));
+    const __m128d nf = _mm_cvtps_pd(_mm_cvtpd_ps(num));                             // rounded to float, as numF
+    const __m128d den = _mm_add_pd(_mm_add_pd(_mm_mul_pd(nx, D[0]), _mm_mul_pd(ny, D[1])), _mm_mul_pd(nz, D[2]));
+    const __m128d nan_nf = _mm_cmpunord_pd(nf, nf), nan_d = _mm_cmpunord_pd(den, den);
+    const __m128d cross1 = _mm_or_pd(_mm_cmplt_pd(nf, _mm_setzero_pd()), nan_nf);                 // nf < 0 || NaN: may cross
+    const __m128d cross2 = _mm_or_pd(_mm_or_pd(_mm_cmpgt_pd(nf, den), nan_nf), nan_d);           // nf > den || NaN: may cross
+    return _mm_movemask_pd(_mm_andnot_pd(_mm_and_pd(cross1, cross2), away));
+}
+static void tri_particle(const unsigned char* p, double R, __m128d Bh[3], __m128d A[3], __m128d D[3], __m128d Bl[3], int* pok)
+{
+    const double a[3] = { F(p, 0x70), F(p, 0x74), F(p, 0x78) }, b[3] = { F(p, 0x7C), F(p, 0x80), F(p, 0x84) }, w = 2.0 * R * (1.0 + 1e-6);
+    int ok = 1;
+    for (int k = 0; k < 3; ++k) {
+        ok &= fin(a[k]) & fin(b[k]);
+        const double m = w + 1e-6 * fabs(b[k]) + 1e-37;
+        A[k] = _mm_set1_pd(a[k]); D[k] = _mm_set1_pd((double)(float)(b[k] - a[k])); Bh[k] = _mm_set1_pd(b[k] - m); Bl[k] = _mm_set1_pd(b[k] + m);
+    }
+    *pok = ok;
+}
+// Runs the list for one particle exactly as the original loop does; orig(ctx, ...) is called for every triangle that may make a contact.
+static void tri_list_run_avx(TriCache* c, const unsigned char* self, unsigned char* p, const unsigned char* list, unsigned n, tri_orig_fn orig, void* ctx);
+static void tri_list_run(TriCache* c, const unsigned char* self, unsigned char* p, const unsigned char* list, unsigned n, tri_orig_fn orig, void* ctx)
+{
+    if (c->wide && c->tri == list && c->n == n) { tri_list_run_avx(c, self, p, list, n, orig, ctx); return; }
+    const double R = *(const float*)(self + 0x20);
+    __m128d Bh[3], A[3], D[3], Bl[3]; int pok = 0;
+    const int fast = R >= 0.0 && R < 1e30 && c->tri == list && c->n == n;
+    if (fast) tri_particle(p, R, Bh, A, D, Bl, &pok);
+    unsigned pq = ~0u; int mask = 0;
+    for (unsigned j = 0; j < n; ++j) {
+        if ((j >> 1) != pq) { pq = j >> 1; mask = (fast && pok) ? tri_pair(&c->d[pq], Bh, A, D, Bl) : 0; }
+        if ((mask >> (j & 1)) & 1) continue;
+        const float* T = (const float*)(list + 0x24 * j);
+        if (!tri_no_write(self, p, T)) {
+            orig(ctx, self, p, T);
+            if (fast) { tri_particle(p, R, Bh, A, D, Bl, &pok); pq = ~0u; }      // the original may have moved the particle: decide anew
+        }
+    }
+}
+
+// ---- the same, four triangles at a time (AVX) ----
+// TriQuad holds what TriPair holds, for four triangles (lanes 0..3), filled and tested with the same operations in the same order on 256-bit vectors, so
+// every value and every decision is the same as on the two-lane path (IEEE double arithmetic, conversions and comparisons do not depend on the vector
+// width; the comparisons are the same ordered / unordered, quiet predicates). Used when the CPU and the OS support AVX; PXPAR_NOAVX keeps the
+// two-lane path. Wherever the code leaves the 256-bit part (the scalar test, the original, the return) the upper halves are cleared first.
+#if defined(__clang__)
+#define TRI_AVX __attribute__((target("avx")))
+#else
+#define TRI_AVX
+#endif
+typedef struct TriQuad { __m256d lo[3], hi[3], n[3], v[3], ok; } TriQuad;               // 416 bytes, 32-byte aligned
+static void tri_avx_init(void)
+{
+    int r[4]; __cpuid(r, 1);
+    unsigned xcr0 = 0;
+    if ((r[2] & (1 << 27)) && (r[2] & (1 << 28))) { __asm { xor ecx, ecx } __asm { _emit 0x0F } __asm { _emit 0x01 } __asm { _emit 0xD0 } __asm { mov xcr0, eax } }   // xgetbv(0)
+    g_tri_avx = (r[2] & (1 << 27)) && (r[2] & (1 << 28)) && (xcr0 & 6) == 6 && GetEnvironmentVariableA("PXPAR_NOAVX", NULL, 0) == 0;
+}
+TRI_AVX static void tri_fill_quads(TriCache* c, const unsigned char* list, unsigned n)
+{
+    TriQuad* Q = (TriQuad*)c->d; const unsigned quads = (n + 3) / 4;
+    const __m256d zero = _mm256_setzero_pd(), one = _mm256_set1_pd(1.0), k6 = _mm256_set1_pd(1e-6);
+    const __m256d absmask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFFFFFFFFFFFFFFll));
+    const __m128 absf = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)), bigf = _mm_set1_ps(1e30f);
+    for (unsigned q = 0; q < quads; ++q) {
+        const unsigned i = 4 * q; TriQuad* o = &Q[q]; const float* T[4];
+        for (int l = 0; l < 4; ++l) T[l] = (const float*)(list + 0x24 * (i + l < n ? i + l : i));
+        __m128 r0 = _mm_loadu_ps(T[0]), r1 = _mm_loadu_ps(T[1]), r2 = _mm_loadu_ps(T[2]), r3 = _mm_loadu_ps(T[3]);
+        __m128 s0 = _mm_loadu_ps(T[0] + 4), s1 = _mm_loadu_ps(T[1] + 4), s2 = _mm_loadu_ps(T[2] + 4), s3 = _mm_loadu_ps(T[3] + 4);
+        _MM_TRANSPOSE4_PS(r0, r1, r2, r3); _MM_TRANSPOSE4_PS(s0, s1, s2, s3);                  // row k = float k of the four triangles
+        const __m128 c8 = _mm_set_ps(T[3][8], T[2][8], T[1][8], T[0][8]);
+        const __m128 rows[9] = { r0, r1, r2, r3, s0, s1, s2, s3, c8 };
+        __m128 okf = _mm_cmplt_ps(_mm_and_ps(r0, absf), bigf);
+        for (int k = 1; k < 9; ++k) okf = _mm_and_ps(okf, _mm_cmplt_ps(_mm_and_ps(rows[k], absf), bigf));
+        int okm = _mm_movemask_ps(okf);
+        for (int l = 0; l < 4; ++l) if (i + l >= n) okm &= ~(1 << l);                        // a missing triangle: never decided
+        __m256d x[9]; for (int k = 0; k < 9; ++k) x[k] = _mm256_cvtps_pd(rows[k]);
+        for (int k = 0; k < 3; ++k) {
+            const __m256d v = x[k], e = x[3 + k], f = x[6 + k];
+            const __m256d mt = _mm256_mul_pd(k6, _mm256_add_pd(_mm256_add_pd(_mm256_and_pd(v, absmask), _mm256_and_pd(e, absmask)), _mm256_and_pd(f, absmask)));
+            o->lo[k] = _mm256_sub_pd(_mm256_add_pd(_mm256_add_pd(v, _mm256_min_pd(e, zero)), _mm256_min_pd(f, zero)), mt);
+            o->hi[k] = _mm256_add_pd(_mm256_add_pd(_mm256_add_pd(v, _mm256_max_pd(e, zero)), _mm256_max_pd(f, zero)), mt);
+            o->v[k] = v;
+        }
+        const __m256d e1x = x[3], e1y = x[4], e1z = x[5], e2x = x[6], e2y = x[7], e2z = x[8];
+        o->n[0] = _mm256_sub_pd(_mm256_mul_pd(e1y, e2z), _mm256_mul_pd(e1z, e2y));
+        o->n[1] = _mm256_sub_pd(_mm256_mul_pd(e1z, e2x), _mm256_mul_pd(e1x, e2z));
+        o->n[2] = _mm256_sub_pd(_mm256_mul_pd(e1x, e2y), _mm256_mul_pd(e1y, e2x));
+        o->ok = _mm256_and_pd(_mm256_castsi256_pd(_mm256_set_epi64x(okm & 8 ? -1 : 0, okm & 4 ? -1 : 0, okm & 2 ? -1 : 0, okm & 1 ? -1 : 0)), one);
+    }
+    _mm256_zeroupper();
+}
+// bit i of the result (i = 0..3): triangle 4q + i writes nothing - tri_pair on four lanes
+TRI_AVX static __forceinline int tri_quad(const TriQuad* t, const __m256d Bh[3], const __m256d A[3], const __m256d D[3], const __m256d Bl[3])
+{
+    __m256d away = _mm256_or_pd(_mm256_or_pd(_mm256_cmp_pd(Bh[0], t->hi[0], _CMP_GT_OQ), _mm256_cmp_pd(Bl[0], t->lo[0], _CMP_LT_OQ)),
+                                _mm256_or_pd(_mm256_or_pd(_mm256_cmp_pd(Bh[1], t->hi[1], _CMP_GT_OQ), _mm256_cmp_pd(Bl[1], t->lo[1], _CMP_LT_OQ)),
+                                             _mm256_or_pd(_mm256_cmp_pd(Bh[2], t->hi[2], _CMP_GT_OQ), _mm256_cmp_pd(Bl[2], t->lo[2], _CMP_LT_OQ))));
+    away = _mm256_and_pd(away, _mm256_cmp_pd(t->ok, _mm256_set1_pd(1.0), _CMP_EQ_OQ));
+    if (!_mm256_movemask_pd(away)) return 0;
+    const __m256d nx = t->n[0], ny = t->n[1], nz = t->n[2];
+    const __m256d num = _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(_mm256_sub_pd(t->v[1], A[1]), ny), _mm256_mul_pd(_mm256_sub_pd(t->v[0], A[0]), nx)),
+                                      _mm256_mul_pd(_mm256_sub_pd(t->v[2], A[2]), nz));
+    const __m256d nf = _mm256_cvtps_pd(_mm256_cvtpd_ps(num));                       // rounded to float, as numF
+    const __m256d den = _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(nx, D[0]), _mm256_mul_pd(ny, D[1])), _mm256_mul_pd(nz, D[2]));
+    const __m256d nan_nf = _mm256_cmp_pd(nf, nf, _CMP_UNORD_Q), nan_d = _mm256_cmp_pd(den, den, _CMP_UNORD_Q);
+    const __m256d cross1 = _mm256_or_pd(_mm256_cmp_pd(nf, _mm256_setzero_pd(), _CMP_LT_OQ), nan_nf);
+    const __m256d cross2 = _mm256_or_pd(_mm256_or_pd(_mm256_cmp_pd(nf, den, _CMP_GT_OQ), nan_nf), nan_d);
+    return _mm256_movemask_pd(_mm256_andnot_pd(_mm256_and_pd(cross1, cross2), away));
+}
+TRI_AVX static void tri_particle4(const unsigned char* p, double R, __m256d Bh[3], __m256d A[3], __m256d D[3], __m256d Bl[3], int* pok)
+{
+    const double a[3] = { F(p, 0x70), F(p, 0x74), F(p, 0x78) }, b[3] = { F(p, 0x7C), F(p, 0x80), F(p, 0x84) }, w = 2.0 * R * (1.0 + 1e-6);
+    int ok = 1;
+    for (int k = 0; k < 3; ++k) {
+        ok &= fin(a[k]) & fin(b[k]);
+        const double m = w + 1e-6 * fabs(b[k]) + 1e-37;
+        A[k] = _mm256_set1_pd(a[k]); D[k] = _mm256_set1_pd((double)(float)(b[k] - a[k])); Bh[k] = _mm256_set1_pd(b[k] - m); Bl[k] = _mm256_set1_pd(b[k] + m);
+    }
+    *pok = ok;
+}
+// tri_list_run with c->wide (the cache is this list's)
+TRI_AVX static void tri_list_run_avx(TriCache* c, const unsigned char* self, unsigned char* p, const unsigned char* list, unsigned n, tri_orig_fn orig, void* ctx)
+{
+    const double R = *(const float*)(self + 0x20);
+    __m256d Bh[3], A[3], D[3], Bl[3]; int pok = 0;
+    const int fast = R >= 0.0 && R < 1e30;
+    const TriQuad* Q = (const TriQuad*)c->d;
+    if (fast) tri_particle4(p, R, Bh, A, D, Bl, &pok);
+    unsigned pq = ~0u; int mask = 0;
+    for (unsigned j = 0; j < n; ++j) {
+        if ((j >> 2) != pq) { pq = j >> 2; mask = (fast && pok) ? tri_quad(&Q[pq], Bh, A, D, Bl) : 0; }
+        if ((mask >> (j & 3)) & 1) continue;
+        const float* T = (const float*)(list + 0x24 * j);
+        _mm256_zeroupper();
+        if (!tri_no_write(self, p, T)) {
+            orig(ctx, self, p, T);
+            if (fast) { tri_particle4(p, R, Bh, A, D, Bl, &pok); pq = ~0u; }      // the original may have moved the particle: decide anew
+        }
+    }
+    _mm256_zeroupper();
+}
+
 // the x87 and SSE modes the rewrite is exact for: 53-bit precision, round to nearest, all exceptions masked; MXCSR round to nearest, no FTZ/DAZ,
 // all exceptions masked (the sticky flags do not matter). Reading MXCSR waits for every SSE operation in flight - about 10 ns a call in the game,
 // as much as a third of the rewrite itself - so inside a piece of par_280's threaded collision work it is read once, when the piece starts
@@ -281,6 +500,72 @@ static int tri_no_write(const unsigned char* self, const unsigned char* p, const
 static __inline int cw_ok(void)  { unsigned short cw; __asm { fnstcw cw } return (cw & 0x0F3F) == 0x023F; }
 static __inline int csr_ok(void) { return (_mm_getcsr() & 0xFFC0) == 0x1F80; }
 static __inline int modes_ok(void) { return cw_ok() && csr_ok(); }
+
+// ---- boxes that cannot reach a particle --------------------------------------------------------------------------------------------------------------
+// The per-packet dispatcher (core+0x24B530) runs, for every particle, every box of the fluid's two box lists: core+0x24A0F0 (the particle's start A =
+// state+70h and end B = state+7Ch into the box's frame: A with the pose at the start of the step, matrix element+08h, position +2Ch, B with the pose
+// at its end, +38h / +5Ch; into a scratch record r), core+0x24C9E0 (the box test: six planes x <= ex, -x <= ex, ... from the half sizes at element+A8h,
+// then core+0x24CA80 on r) and core+0x24B100 (merges r into the particle state; it returns at once, writing nothing, when the test set none of the
+// flags 4, 8, 10h in r+4). In Darkest of Days the lists hold every box of the scene, and nearly all are far from any one particle (in a recording,
+// 99.9% of the tests had both points more than 20 particle radii outside one face). Such a box is skipped here, all three calls: the original
+// would have left the state as it was, and the scratch record is written in full by the next element's transform before anything reads it.
+//
+// Why a skipped box writes nothing. Let A', B' be the points in the box's frame (exact values), b = |B'|, D = |A' - B'|, rb = |half sizes|, R the
+// particle radius (this+20h). The box lies within rb of its centre, so B' is at least b - rb from the box, and on some axis k (the largest of the
+// three outside distances) at least (b - rb) / sqrt 3 outside the face on B's side; A' is within D of B', so outside that same face by at least
+// (b - rb) / sqrt 3 - D. If that is more than 2R plus the rounding of the original's own frame change (a few float steps, under 1e-6 of the
+// coordinates), then in the test: the start is outside a plane (no "start inside"), the end is more than 2R outside a plane (neither push-out), and
+// with both ends outside one plane the move cannot enter the box (its time on that plane is below 0 or past 1, or it runs parallel to it: no hit).
+// b and D are bounded from the world points without the frame change: with M1, M2 the two matrices, every singular value of Mi lies within
+// sqrt(1 +- |Mi^T Mi - I|) (Frobenius norm), so b >= smin2 |B - t2| and D <= smax1 (|A - B| + |t1 - t2|) + |M1 - M2| |B - t2|. All margins below are
+// at least ten times what they cover. Boxes with a NaN, an infinity, a value beyond 1e15, a negative half size or a matrix that is no rotation (error
+// over 1/4) are never skipped; neither is anything with a radius that is not finite and >= 0, nor a particle with a point beyond 1e15.
+typedef struct BoxReach { double tx, ty, tz, c2, P, Q; } BoxReach;     // skip if c2 |B - t|^2 > (P + Rk + Q |A - B|)^2; c2 = 0: never
+static __inline int fin15(double v) { return v > -1e15 && v < 1e15; }
+static double orth_err(const float* m)
+{
+    double e = 0;
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) {
+        const double d = (double)m[i] * m[j] + (double)m[3 + i] * m[3 + j] + (double)m[6 + i] * m[6 + j] - (i == j ? 1.0 : 0.0);
+        e += d * d;
+    }
+    return sqrt(e);
+}
+static void box_reach(const unsigned char* el, BoxReach* o)
+{
+    const float* M1 = (const float*)(el + 0x08); const float* t1 = (const float*)(el + 0x2C);
+    const float* M2 = (const float*)(el + 0x38); const float* t2 = (const float*)(el + 0x5C); const float* h = (const float*)(el + 0xA8);
+    o->c2 = 0; o->tx = t2[0]; o->ty = t2[1]; o->tz = t2[2]; o->P = o->Q = 0;
+    for (int i = 0; i < 9; ++i) if (!fin15(M1[i]) || !fin15(M2[i])) return;
+    for (int i = 0; i < 3; ++i) if (!fin15(t1[i]) || !fin15(t2[i]) || !(h[i] >= 0.0f && h[i] < 1e15f)) return;
+    const double e1 = orth_err(M1), e2 = orth_err(M2);
+    if (!(e1 < 0.25 && e2 < 0.25)) return;
+    double dm = 0; for (int i = 0; i < 9; ++i) { const double d = (double)M1[i] - M2[i]; dm += d * d; } dm = sqrt(dm);
+    const double dtx = (double)t1[0] - t2[0], dty = (double)t1[1] - t2[1], dtz = (double)t1[2] - t2[2], dt = sqrt(dtx * dtx + dty * dty + dtz * dtz);
+    const double rb = sqrt((double)h[0] * h[0] + (double)h[1] * h[1] + (double)h[2] * h[2]);
+    const double S3 = 1.7320508075688772, smax1 = sqrt(1 + e1), smin2 = sqrt(1 - e2);
+    const double c = smin2 - S3 * (dm + 1e-4);                      // b's share: smin2 b - sqrt3 (|M1 - M2| b + rounding of b)
+    if (!(c > 0)) return;
+    o->Q = S3 * (smax1 + 1e-4);                                      // sqrt3 smax1 (|A - B| + |t1 - t2|), plus rounding
+    o->P = rb * (1 + 1e-4) + o->Q * dt + 1e-25;
+    o->c2 = c * c;
+}
+// Rk = box_rk(R) per call; dp = |A - B| per particle (box_dp); B = state+7Ch
+static __inline double box_rk(double R) { return 1.7320508075688772 * (2 + 1e-4) * R; }
+static __inline int box_far(const BoxReach* e, const float* B, double rk, double dp)
+{
+    const double x = (double)B[0] - e->tx, y = (double)B[1] - e->ty, z = (double)B[2] - e->tz, b2 = x * x + y * y + z * z, k = e->P + rk + e->Q * dp;
+    return e->c2 * b2 > k * k;
+}
+// -1: no box may be skipped for this particle (NaN, infinity or beyond 1e15 in its points)
+static __inline double box_dp(const unsigned char* st)
+{
+    const float* A = (const float*)(st + 0x70); const float* B = (const float*)(st + 0x7C);
+    for (int i = 0; i < 3; ++i) if (!fin15(A[i]) || !fin15(B[i])) return -1;
+    const double x = (double)A[0] - B[0], y = (double)A[1] - B[1], z = (double)A[2] - B[2];
+    return sqrt(x * x + y * y + z * z);
+}
+static __inline int box_radius_ok(double R) { return R >= 0 && R < 1e15; }
 
 #ifndef PAR_281_CONV_TEST
 #include "par_ctl.h"
@@ -309,15 +594,35 @@ typedef void (__fastcall *tri_fn)(void* self, void* edx, unsigned char* p, const
 typedef struct TriList { const unsigned char* tri; unsigned n; } TriList;
 static tri_fn g_tri;
 static volatile LONG g_tri_fallback;
+static __declspec(thread) TriCache t_tc;
+static __declspec(thread) unsigned t_pkt;                // packets started on this thread (the dispatcher wrapper below)
+static void tri_orig(void* ctx, const unsigned char* self, unsigned char* p, const float* tri) { (void)ctx; g_tri((void*)self, NULL, p, tri); }
 static void __fastcall hook_triloop(void* self, void* edx, unsigned char* p, const TriList* l)
 {
     const int ok = t_piece_ok ? cw_ok() : g_ctl->enabled && modes_ok();
-    if (!ok) InterlockedIncrement(&g_tri_fallback);
-    for (unsigned i = 0; i < l->n; ++i) {
-        const float* tri = (const float*)(l->tri + 0x24 * i);
-        if (ok && tri_no_write((const unsigned char*)self, p, tri)) continue;
-        g_tri(self, edx, p, tri);
+    if (!ok) {
+        InterlockedIncrement(&g_tri_fallback);
+        for (unsigned i = 0; i < l->n; ++i) g_tri(self, edx, p, (const float*)(l->tri + 0x24 * i));
+        return;
     }
+    TriCache* c = &t_tc;
+    if (c->tri != l->tri || c->n != l->n || c->serial != t_pkt) { c->tri = NULL; if (l->n >= 4 && tri_cache_fill(c, l->tri, l->n)) c->serial = t_pkt; }
+    tri_list_run(c, (const unsigned char*)self, p, l->tri, l->n, tri_orig, NULL);
+}
+// core+0x249EBC: the one call of the per-packet dispatcher core+0x24B530 (__thiscall, 12 stack arguments, ret 30h); counted so that a triangle list
+// cached for one packet is never used for another (the list's memory is reused)
+#define RVA_DISP      0x24B530
+#define RVA_DSITE     0x249EBC
+typedef void (__fastcall *disp_fn)(void* self, void* edx, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6, void* a7, void* a8, void* a9,
+                                   void* a10, void* a11, void* a12);
+static disp_fn g_disp;
+static volatile LONG g_pkts_64k;                         // packets, in units of 65536
+static void __fastcall hook_disp(void* self, void* edx, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6, void* a7, void* a8, void* a9,
+                                 void* a10, void* a11, void* a12)
+{
+    ++t_pkt;
+    if ((t_pkt & 0xFFFF) == 0) InterlockedIncrement(&g_pkts_64k);
+    g_disp(self, edx, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 }
 
 static void __fastcall hook_conv(void* self, void* edx, unsigned char* r, unsigned n, const float* plane)
@@ -325,6 +630,156 @@ static void __fastcall hook_conv(void* self, void* edx, unsigned char* r, unsign
     if ((t_piece_ok ? cw_ok() : g_ctl->enabled && modes_ok()) && par_281_conv_exact((const unsigned char*)self, r, n, plane)) return;
     InterlockedIncrement(&g_conv_fallback);
     g_conv(self, edx, r, n, plane);
+}
+
+static int site_ok(const unsigned char* base, unsigned site, unsigned target);
+// ---- the dispatcher's two box loops (see box_reach above) ----
+// core+0x24B80B .. 0x24B881 runs the list at [ebp+30h] (the shapes of the first group), core+0x24B96B .. 0x24B9E1 the one at [ebp+24h] (second group),
+// each: for every 0xC0-byte element in order, transform (ecx = this = ebx; r = ebp-154h, state = ebp-0B8h, element), test (r, element+A8h), merge
+// (state, r, element). The first six bytes of each (mov eax,[ebp+xx] / mov [ebp+8],esi) become a jump to a thunk here, which runs the same loop
+// in C and continues after it with esi = 0 and [ebp+8] = 0, as the original leaves them; ebx, edi and ebp are kept (the C code saves them).
+#define RVA_BOXL1     0x24B80B
+#define RVA_BOXL1_END 0x24B881
+#define RVA_BOXL2     0x24B96B
+#define RVA_BOXL2_END 0x24B9E1
+#define RVA_XFORM     0x24A0F0
+#define RVA_BOX       0x24C9E0
+#define RVA_MERGE     0x24B100
+typedef void (__fastcall *xf_fn)(void* self, void* edx, void* r, void* st, void* el);
+typedef void (__fastcall *box_fn)(void* self, void* edx, void* r, const void* half);
+typedef void (__fastcall *merge_fn)(void* self, void* edx, void* st, void* r, void* el);
+typedef struct ShapeList { unsigned char* el; unsigned n; } ShapeList;
+static xf_fn g_xf; static box_fn g_box; static merge_fn g_merge;
+static void* g_boxl1_ret; static void* g_boxl2_ret;
+extern volatile LONG g_coll_epoch;                // par_280.c: advances once per collision stage call; the shapes do not change during one
+#define BC_CAP 4096
+typedef struct BoxCache { const unsigned char* el; unsigned n; LONG epoch; BoxReach* e; } BoxCache;
+static __declspec(thread) BoxCache t_bc[4];
+static __declspec(thread) unsigned t_bc_next;
+// per-thread counts, added to the totals every 2^20 box tests (a shared counter bumped on every test would slow the helpers down)
+static __declspec(thread) unsigned t_n_box, t_n_skip, t_n_visits, t_n_other[6];
+static volatile LONG g_n_box_m, g_n_skip_m, g_n_visits_m, g_n_other_m[6];     // in units of 2^20
+static const BoxReach* box_cache(const ShapeList* L)
+{
+    const LONG ep = g_coll_epoch;
+    for (int i = 0; i < 4; ++i) if (t_bc[i].el == L->el && t_bc[i].n == L->n && t_bc[i].epoch == ep && t_bc[i].e) return t_bc[i].e;
+    if (L->n > BC_CAP) return NULL;
+    BoxCache* c = &t_bc[t_bc_next++ & 3];
+    if (!c->e) { c->e = (BoxReach*)malloc(sizeof(BoxReach) * BC_CAP); if (!c->e) return NULL; }
+    for (unsigned i = 0; i < L->n; ++i) box_reach(L->el + 0xC0 * i, &c->e[i]);
+    c->el = L->el; c->n = L->n; c->epoch = ep;
+    return c->e;
+}
+static void box_count(unsigned tests, unsigned skips, const unsigned char* fp)
+{
+    t_n_box += tests; t_n_skip += skips; ++t_n_visits;
+    static const int off[6] = { 0x2C, 0x34, 0x20, 0x28, 0x1C, 0x30 };          // the other lists' sizes (0x1C: the packet's triangles), once per particle
+    if (fp) for (int i = 0; i < 6; ++i) t_n_other[i] += (*(ShapeList* const*)(fp + off[i]))->n;
+    if (t_n_box >= (1u << 20) || t_n_visits >= (1u << 20)) {
+        InterlockedExchangeAdd(&g_n_box_m, (LONG)(t_n_box >> 20)); InterlockedExchangeAdd(&g_n_skip_m, (LONG)(t_n_skip >> 20));
+        InterlockedExchangeAdd(&g_n_visits_m, (LONG)(t_n_visits >> 20));
+        t_n_box &= 0xFFFFF; t_n_skip &= 0xFFFFF; t_n_visits &= 0xFFFFF;
+        for (int i = 0; i < 6; ++i) { InterlockedExchangeAdd(&g_n_other_m[i], (LONG)(t_n_other[i] >> 20)); t_n_other[i] &= 0xFFFFF; }
+    }
+}
+// check mode (par_boxcheck.txt next to the loader, or PXPAR_BOXCHECK=1): nothing is skipped; every box the rule would skip runs as in the original and
+// must leave the particle state as it was (counted and logged; must stay 0)
+static int g_boxcheck;
+static volatile LONG g_chk_bad, g_chk_m;
+static __declspec(thread) unsigned t_chk;
+static void box_loop_check(void* self, const ShapeList* L, unsigned char* st, unsigned char* r, const BoxReach* e, double rk)
+{
+    unsigned char before[0xB8];
+    for (unsigned i = 0; i < L->n; ++i) {
+        unsigned char* el = L->el + 0xC0 * i;
+        const double dp = e ? box_dp(st) : -1;
+        const int skip = dp >= 0 && box_far(&e[i], (const float*)(st + 0x7C), rk, dp);
+        if (skip) memcpy(before, st, sizeof before);
+        g_xf(self, NULL, r, st, el);
+        g_box(self, NULL, r, el + 0xA8);
+        g_merge(self, NULL, st, r, el);
+        if (skip) {
+            if (memcmp(before, st, sizeof before)) InterlockedIncrement(&g_chk_bad);
+            if (++t_chk >= (1u << 20)) { InterlockedIncrement(&g_chk_m); t_chk = 0; }
+        }
+    }
+}
+static void __cdecl box_loop(void* self, unsigned char* fp, int second)
+{
+    const ShapeList* L = *(ShapeList* const*)(fp + (second ? 0x24 : 0x30));
+    unsigned char* st = fp - 0xB8; unsigned char* r = fp - 0x154;
+    const double R = *(const float*)((const unsigned char*)self + 0x20);
+    const BoxReach* e = (g_ctl->enabled && box_radius_ok(R)) ? box_cache(L) : NULL;
+    const double rk = box_rk(R);
+    if (g_boxcheck) { box_loop_check(self, L, st, r, e, rk); box_count(L->n, 0, second ? NULL : fp); return; }
+    unsigned skips = 0;
+    double dp = e ? box_dp(st) : -1;                     // the particle's points change only in a merge: read again after every box that runs
+    for (unsigned i = 0; i < L->n; ++i) {
+        unsigned char* el = L->el + 0xC0 * i;
+        if (dp >= 0 && box_far(&e[i], (const float*)(st + 0x7C), rk, dp)) { ++skips; continue; }
+        g_xf(self, NULL, r, st, el);
+        g_box(self, NULL, r, el + 0xA8);
+        g_merge(self, NULL, st, r, el);
+        if (e) dp = box_dp(st);
+    }
+    box_count(L->n, skips, second ? NULL : fp);
+}
+static __declspec(naked) void thunk_boxl1(void)
+{
+    __asm {
+        push 0
+        push ebp
+        push ebx
+        call box_loop
+        add  esp, 12
+        xor  esi, esi
+        mov  dword ptr [ebp + 8], esi
+        jmp  dword ptr [g_boxl1_ret]
+    }
+}
+static __declspec(naked) void thunk_boxl2(void)
+{
+    __asm {
+        push 1
+        push ebp
+        push ebx
+        call box_loop
+        add  esp, 12
+        xor  esi, esi
+        mov  dword ptr [ebp + 8], esi
+        jmp  dword ptr [g_boxl2_ret]
+    }
+}
+// both loops in full (they hold no absolute addresses: calls are relative, the rest ebp-relative), the box wrapper's opening and its -1.0 (through
+// the instruction's own pointer)
+static const unsigned char k_boxl1[] = {
+    0x8b,0x45,0x30,0x89,0x75,0x08,0x39,0x70,0x04,0x76,0x6b,0x89,0x75,0x14,0x8d,0xa4,0x24,0x00,0x00,0x00,0x00,0x8b,0x4d,0x30,0x8b,0x31,0x03,0x75,0x14,
+    0x8d,0x95,0x48,0xff,0xff,0xff,0x56,0x52,0x8d,0x85,0xac,0xfe,0xff,0xff,0x50,0x8b,0xcb,0xe8,0xb2,0xe8,0xff,0xff,0x8d,0x8e,0xa8,0x00,0x00,0x00,0x51,
+    0x8d,0x95,0xac,0xfe,0xff,0xff,0x52,0x8b,0xcb,0xe8,0x8d,0x11,0x00,0x00,0x56,0x8d,0x85,0xac,0xfe,0xff,0xff,0x50,0x8d,0x8d,0x48,0xff,0xff,0xff,0x51,
+    0x8b,0xcb,0xe8,0x97,0xf8,0xff,0xff,0x8b,0x45,0x08,0x8b,0x55,0x30,0x81,0x45,0x14,0xc0,0x00,0x00,0x00,0x40,0x89,0x45,0x08,0x3b,0x42,0x04,0x72,0xa1,
+    0x33,0xf6 };
+static const unsigned char k_boxl2[] = {
+    0x8b,0x45,0x24,0x89,0x75,0x08,0x39,0x70,0x04,0x76,0x6b,0x89,0x75,0x14,0x8d,0xa4,0x24,0x00,0x00,0x00,0x00,0x8b,0x4d,0x24,0x8b,0x31,0x03,0x75,0x14,
+    0x8d,0x95,0x48,0xff,0xff,0xff,0x56,0x52,0x8d,0x85,0xac,0xfe,0xff,0xff,0x50,0x8b,0xcb,0xe8,0x52,0xe7,0xff,0xff,0x8d,0x8e,0xa8,0x00,0x00,0x00,0x51,
+    0x8d,0x95,0xac,0xfe,0xff,0xff,0x52,0x8b,0xcb,0xe8,0x2d,0x10,0x00,0x00,0x56,0x8d,0x85,0xac,0xfe,0xff,0xff,0x50,0x8d,0x8d,0x48,0xff,0xff,0xff,0x51,
+    0x8b,0xcb,0xe8,0x37,0xf7,0xff,0xff,0x8b,0x45,0x08,0x8b,0x55,0x24,0x81,0x45,0x14,0xc0,0x00,0x00,0x00,0x40,0x89,0x45,0x08,0x3b,0x42,0x04,0x72,0xa1,
+    0x33,0xf6 };
+static int boxl_check(const unsigned char* base)
+{
+    static const unsigned char wrap[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x64 };
+    if (sizeof k_boxl1 != RVA_BOXL1_END - RVA_BOXL1 || sizeof k_boxl2 != RVA_BOXL2_END - RVA_BOXL2) return 0;
+    if (memcmp(base + RVA_BOXL1, k_boxl1, sizeof k_boxl1) || memcmp(base + RVA_BOXL2, k_boxl2, sizeof k_boxl2) || memcmp(base + RVA_BOX, wrap, sizeof wrap)) return 0;
+    const unsigned char* in = base + RVA_BOX + 0x37;                                // fld DWORD PTR [-1.0]
+    if (in[0] != 0xD9 || in[1] != 0x05 || *(const float* const*)(in + 2) == NULL || **(const float* const*)(in + 2) != -1.0f) return 0;
+    return site_ok(base, RVA_BOXL1 + 0x2E, RVA_XFORM) && site_ok(base, RVA_BOXL1 + 0x43, RVA_BOX) && site_ok(base, RVA_BOXL1 + 0x59, RVA_MERGE) &&
+           site_ok(base, RVA_BOXL2 + 0x2E, RVA_XFORM) && site_ok(base, RVA_BOXL2 + 0x43, RVA_BOX) && site_ok(base, RVA_BOXL2 + 0x59, RVA_MERGE);
+}
+static void jump_from(unsigned char* base, unsigned at, void* to)
+{
+    DWORD old; unsigned char* p = base + at;
+    VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old);
+    p[0] = 0xE9; *(int*)(p + 1) = (int)((unsigned char*)to - (p + 5)); p[5] = 0x90;
+    VirtualProtect(p, 6, old, &old); FlushInstructionCache(GetCurrentProcess(), p, 6);
 }
 
 static int site_ok(const unsigned char* base, unsigned site, unsigned target)
@@ -356,6 +811,14 @@ void par_281_conv_report(void)
 {
     if (g_conv) logf_("par/281conv: %ld calls ran the original (other FPU modes, Off, or a case the original fills from uninitialised memory)", g_conv_fallback);
     if (g_tri) logf_("par/281conv: triangle lists checked by the original alone: %ld (other FPU modes or Off)", g_tri_fallback);
+    if (g_xf && g_boxcheck) logf_("par/281conv: box check mode: %.0f million boxes the rule would skip were run: %ld changed the particle (must be 0)", (double)g_chk_m * 1.048576, g_chk_bad);
+    if (g_xf && g_n_box_m) {
+        const double v = (double)g_n_visits_m;
+        logf_("par/281conv: box lists: %.0f million box tests, %.2f%% skipped (cannot reach the particle); per particle: %.1f boxes, other lists %.1f / %.1f / %.1f / %.1f "
+              "(convex, third kind, both groups), %.1f triangles, %.1f boxes of the first list", (double)g_n_box_m * 1.048576, 100.0 * g_n_skip_m / g_n_box_m,
+              (double)g_n_box_m / v, g_n_other_m[0] / v, g_n_other_m[1] / v, g_n_other_m[2] / v, g_n_other_m[3] / v, g_n_other_m[4] / v, g_n_other_m[5] / v);
+        if (g_pkts_64k) logf_("par/281conv: %.1f particles per packet (%.0f thousand packets)", v * 1048576.0 / (g_pkts_64k * 65536.0), g_pkts_64k * 65.536);
+    }
 }
 
 // core+0x24C350 (the loop, all of it) and the opening of core+0x24BC20, the constants it loads (through the instructions' own pointers, the read-only
@@ -385,11 +848,27 @@ int par_281_conv_install(unsigned char* base)
     retarget_site(base, RVA_CSITE2, (void*)hook_conv);
     logf_("par/281conv: particle-convex test at core+0x%X replaced by an exact SSE2 version (callers core+0x%X and +0x%X); Off uses the original",
           RVA_CONV, RVA_CSITE1, RVA_CSITE2);
-    if (tri_check(base)) {
-        g_tri = (tri_fn)(base + RVA_TRI);
+    if (tri_check(base) && site_ok(base, RVA_DSITE, RVA_DISP)) {
+        tri_avx_init();
+        g_tri = (tri_fn)(base + RVA_TRI); g_disp = (disp_fn)(base + RVA_DISP);
+        retarget_site(base, RVA_DSITE, (void*)hook_disp);                     // first, so that no list is cached before packets are counted
         retarget_site(base, RVA_TSITE, (void*)hook_triloop);
-        logf_("par/281conv: particle-triangle loop at core+0x%X: an exact SSE2 test skips the triangles where the original writes nothing; contacts and Off use the original", RVA_TRILOOP);
+        logf_("par/281conv: particle-triangle loop at core+0x%X: an exact SSE2 test skips the triangles where the original writes nothing (%s); contacts and Off use the original", RVA_TRILOOP,
+              g_tri_avx ? "four at a time, AVX" : "two at a time");
     } else logf_("par/281conv: code signature mismatch at core+0x%X - particle-triangle test left as it is", RVA_TRILOOP);
+    if (boxl_check(base)) {
+        g_xf = (xf_fn)(base + RVA_XFORM); g_box = (box_fn)(base + RVA_BOX); g_merge = (merge_fn)(base + RVA_MERGE);
+        g_boxl1_ret = base + RVA_BOXL1_END; g_boxl2_ret = base + RVA_BOXL2_END;
+        {   extern IMAGE_DOS_HEADER __ImageBase; char path[MAX_PATH], v[8];
+            DWORD n = GetModuleFileNameA((HMODULE)&__ImageBase, path, MAX_PATH); char* sl = n ? strrchr(path, '\\') : NULL;
+            if (sl) { strcpy(sl + 1, "par_boxcheck.txt"); g_boxcheck = GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES; }
+            if (GetEnvironmentVariableA("PXPAR_BOXCHECK", v, sizeof v) && v[0] == '1') g_boxcheck = 1; }
+        jump_from(base, RVA_BOXL1, (void*)thunk_boxl1);
+        jump_from(base, RVA_BOXL2, (void*)thunk_boxl2);
+        logf_("par/281conv: box lists at core+0x%X and +0x%X: boxes that provably cannot reach a particle are skipped (transform, test and merge); Off runs them all",
+              RVA_BOXL1, RVA_BOXL2);
+        if (g_boxcheck) logf_("par/281conv: box CHECK MODE (par_boxcheck.txt / PXPAR_BOXCHECK=1): nothing is skipped, the boxes the rule would skip are checked");
+    } else logf_("par/281conv: code signature mismatch at core+0x%X - box lists left as they are", RVA_BOXL1);
     return 1;
 }
 #endif
