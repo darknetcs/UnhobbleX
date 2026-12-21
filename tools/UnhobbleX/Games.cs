@@ -84,6 +84,7 @@ namespace UnhobbleX
         const long CoreArkham = 4113760; const uint CoreArkhamCrc = 0xE7E0E2FAu;
         const long CoreArkham58 = 5827112; const uint CoreArkham58Crc = 0xC20196E2u;                // 2.8.1.58 from PhysX 9.23.1019 (current NVIDIA drivers): collision stage only
         const long CoreArkham33 = 4543768; const uint CoreArkham33Crc = 0xAB09441Au;                // 2.8.1.33 from the PhysX 9.09.0814 that comes with the game: 2.8.1.51 moved
+        const long Core283Gog = 4793792; const uint Core283GogCrc = 0xE75ADD6Cu;                 // 2.8.3.46 of PhysX 9.19.0218 (GOG Metro 2033): same code as Core283New, other signature
         const long Core283Metro = 3650912; const uint Core283MetroCrc = 0x2A41ECCEu;                // 2.8.3.31 from the PhysX 9.10.0222 that comes with Metro 2033
         const long CoreMirrors = 3933536; const uint CoreMirrorsCrc = 0x0BCF242Au;      // installed 2.8.0 runtime (PhysX System Software 9.10.0513)
         const long CoreMirrorsBundled = 2976848; const uint CoreMirrorsBundledCrc = 0xBC1603A1u;   // 2.8.0.7 shipped in the game's Binaries folder
@@ -734,7 +735,7 @@ namespace UnhobbleX
                     return;
                 }
                 if (len == Core283Old) { g.CoreOk = true; g.CoreText = g.Def.Cloth ? "PhysX build supported: particles and cloth." : "PhysX build supported."; }
-                else if (len == Core283New) { g.CoreOk = true; g.CoreText = g.Def.Cloth ? "PhysX build supported: particles (cloth stays single-threaded on this build)." : "PhysX build supported."; }
+                else if (len == Core283New || (len == Core283Gog && Crc32(core) == Core283GogCrc)) { g.CoreOk = true; g.CoreText = g.Def.Cloth ? "PhysX build supported: particles (cloth stays single-threaded on this build)." : "PhysX build supported."; }
                 else if (len == Core283Metro && Crc32(core) == Core283MetroCrc) { g.CoreOk = true; g.CoreText = g.Def.Cloth ? "PhysX 2.8.3.31 supported: particles (cloth stays single-threaded on this build)." : "PhysX 2.8.3.31 (the one that comes with Metro 2033) supported. Simulator checks passed, and the built-in benchmark runs on it with UnhobbleX working."; }
                 else g.CoreText = "The installed PhysX 2.8.3 runtime is a build UnhobbleX does not know: it will change nothing." + Found(core);
             }

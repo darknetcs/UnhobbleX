@@ -926,8 +926,9 @@ typedef struct CoreVariant {
                                      // the work is in par_280.c; its NxScene vtable is not mapped (no profiler / scene trace hooks, no cloth)
 } CoreVariant;
 static const CoreVariant g_variants[] = {
-    // 0: NVIDIA PhysX System Software 2024 build of v2.8.3 (4,788,776 bytes) - Metro 2033 benchmark / modern installs
-    { "2.8.3 (4,788,776 bytes)", 0x15CE60, 0x15A260, 6,
+    // 0: v2.8.3.46 of the current NVIDIA PhysX System Software (4,788,776 bytes); the 9.19.0218 one GOG ships with Metro 2033 (4,793,792 bytes)
+    //    has the same code, signed again: the signature finds both
+    { "2.8.3.46 (NVIDIA PhysX System Software)", 0x15CE60, 0x15A260, 6,
       { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x4C, 0x83, 0x7D, 0x20, 0x00, 0xD9, 0x45, 0x24, 0xD9, 0x51, 0x3C, 0x89, 0x4D, 0xF4 }, 19 },
     // 1: PhysX System Software 9.10.0513 (the one on Mafia II's disc/_3rd folder) v2.8.3 (3,032,416 bytes): sub esp,48h / cmp [esp+64h],0 / fld [esp+68h] / push ebx / mov ebx,ecx / fst [ebx+3Ch]
     { "2.8.3 (3,032,416 bytes, 2010)", 0x19CE00, 0x19A260, 8,

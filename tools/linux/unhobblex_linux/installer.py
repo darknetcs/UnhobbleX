@@ -87,6 +87,8 @@ DEFS = [
 ]
 
 CORE_BL2, CORE_283_NEW, CORE_283_OLD, CORE_BL2_CRC = 4318208, 4788776, 3032416, 0x986310DD
+# 2.8.3.46 of PhysX 9.19.0218 (GOG Metro 2033): the same code as CORE_283_NEW, signed again, so the file is bigger
+CORE_283_GOG, CORE_283_GOG_CRC = 4793792, 0xE75ADD6C
 CORE_LAST_LIGHT, CORE_LAST_LIGHT_CRC = 3421504, 0x31808860
 CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC = 3569000, 0x0048B81F
 CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
@@ -744,7 +746,7 @@ def _check_core(g):
             return
         if size == CORE_283_OLD:
             g.core_ok, g.core_text = True, "PhysX build supported: particles and cloth." if d.cloth else "PhysX build supported."
-        elif size == CORE_283_NEW:
+        elif size == CORE_283_NEW or _sized(core, CORE_283_GOG, CORE_283_GOG_CRC):
             g.core_ok, g.core_text = True, "PhysX build supported: particles (cloth stays single-threaded on this build)." if d.cloth else "PhysX build supported."
         elif _sized(core, CORE_283_METRO, CORE_283_METRO_CRC):
             g.core_ok = True
