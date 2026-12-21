@@ -1081,13 +1081,21 @@ void par_install(HMODULE core, const char* dir)
     }
     // 2.8.1.58 of PhysX System Software 9.23.1019 (what current NVIDIA drivers install; Arkham): the audited 2.8.1.51 source recompiled with frame pointers,
     // not a moved copy. Only the threaded collision stage is mapped on it (par_280.c checks its code and both call sites); cloth stays the stock code.
-    if (par_core_file_matches(core, 5827112, 0xC20196E2u)) {
-        if (par_280_install(g_base, 5)) {
-            g_threads = n; par_ctl_set_game(PC_GAME_ARKHAM);
-            logf_("par: hook installed in core 2.8.1.58, 5,827,112 bytes (Arkham Asylum; collision stage only on this build), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
+    // 2.8.1.57 of PhysX System Software 9.19.0218 is the same code (par_280.c entry 8). Darkest of Days runs on either: it gets its own game id, so none of
+    // Arkham Asylum's game-specific paths (cloth, effects) can switch on there, and every other 2.8.1 build stays on the original path in that game.
+    int darkest = 0;
+    { char exe[MAX_PATH]; DWORD k = GetModuleFileNameA(NULL, exe, sizeof exe);
+      if (k && k < sizeof exe) { const char* b = strrchr(exe, '\\'); darkest = !_stricmp(b ? b + 1 : exe, "darkestofdays.exe"); } }
+    int is57 = par_core_file_matches(core, 5833784, 0xDB4C211Du);
+    if (is57 || par_core_file_matches(core, 5827112, 0xC20196E2u)) {
+        if (par_280_install(g_base, is57 ? 8 : 5)) {
+            g_threads = n; par_ctl_set_game(darkest ? PC_GAME_DARKEST : PC_GAME_ARKHAM);
+            logf_("par: hook installed in core %s (%s; collision stage only on this build), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
+                  darkest ? "Darkest of Days" : "Arkham Asylum", enabled ? "ENABLED" : "dormant", n);
         }
         return;
     }
+    if (darkest) { logf_("par: Darkest of Days on a PhysX core other than 2.8.1.57/2.8.1.58 - hook NOT installed (only those are checked for this game)"); return; }
     const CoreVariant* cv = NULL; int variant = -1;
     {
         IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);

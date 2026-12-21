@@ -79,6 +79,10 @@ DEFS = [
     # installs at the first start, so UnhobbleX adds its loader to Binaries (the game folder comes first in the DLL search) and Remove deletes it again.
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
             effects="glass, debris and particle collision", hint="Options → PhysX: on"),
+    # Sold on Steam (no longer) and on disc, Lutris or GOG-style set-ups run it from its own folder: its PhysXLoader.dll is the 2.8.1.4 SDK's, the core
+    # comes from the PhysX System Software (2.8.1.57 from 9.19.0218, 2.8.1.58 from 9.23.1019; collision stage only, loader/par.c).
+    GameDef("Darkest of Days", "Darkest of Days", "", "darkestofdays.exe", 37700, runtime="2.8.1",
+            effects="smoke, dust and debris particles"),
     GameDef("Cryostasis Tech Demo", "", "", "cryostasis.exe", 0, system_loader=True, runtime="2.7.3", bundled="PhysX/PhysX_8.11.18_SystemSoftware.exe",
             effects="water and debris"),
     # dxvk.conf: its fluid labs read back write-only buffers, which is very slow under DXVK without this option.
@@ -95,6 +99,7 @@ CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
 CORE_ALICE, CORE_ALICE_CRC = 3567104, 0xC5BC4653
 CORE_ARKHAM, CORE_ARKHAM_CRC = 4113760, 0xE7E0E2FA
 CORE_ARKHAM58, CORE_ARKHAM58_CRC = 5827112, 0xC20196E2
+CORE_281_57, CORE_281_57_CRC = 5833784, 0xDB4C211D        # 2.8.1.57 of PhysX 9.19.0218: 2.8.1.58's code, other pointers into .rdata
 CORE_ARKHAM33, CORE_ARKHAM33_CRC = 4543768, 0xAB09441A
 CORE_283_METRO, CORE_283_METRO_CRC = 3650912, 0x2A41ECCE
 CORE_MIRRORS, CORE_MIRRORS_CRC = 3933536, 0x0BCF242A
@@ -792,12 +797,20 @@ def _check_core(g):
             return
         if d.runtime == "2.8.1":
             crc = crc32(core)
+            new = {(CORE_ARKHAM58, CORE_ARKHAM58_CRC): "2.8.1.58 (current NVIDIA PhysX 9.23)", (CORE_281_57, CORE_281_57_CRC): "2.8.1.57 (PhysX 9.19.0218)"}.get((size, crc))
+            if d.exe == "darkestofdays.exe":
+                if new:
+                    g.core_ok, g.core_text = True, "PhysX %s supported: particle collision threaded." % new
+                else:
+                    g.core_text = ("This PhysX 2.8.1 core is a build UnhobbleX does not support in this game: no speed-up." + _found(core) +
+                                   " Supported: 2.8.1.57 (PhysX 9.19.0218) and 2.8.1.58 (PhysX 9.23).")
+                return
             if (size, crc) == (CORE_ARKHAM, CORE_ARKHAM_CRC):
                 g.core_ok, g.core_text = True, "PhysX 2.8.1.51 supported: particle collision and cloth threading, with in-game cloth gains measured. UnhobbleX+ offers an experimental adaptive cloth budget."
             elif (size, crc) == (CORE_ARKHAM33, CORE_ARKHAM33_CRC):
                 g.core_ok, g.core_text = True, "PhysX 2.8.1.33 (the one that comes with the game) supported: particle collision and cloth threading. UnhobbleX+ offers an experimental adaptive cloth budget."
-            elif (size, crc) == (CORE_ARKHAM58, CORE_ARKHAM58_CRC):
-                g.core_ok, g.core_text = True, "PhysX 2.8.1.58 (current NVIDIA PhysX 9.23) partly supported: particle collision threaded. Cloth stays single-threaded and the UnhobbleX+ cloth preview is not available on this build."
+            elif new:
+                g.core_ok, g.core_text = True, "PhysX " + new + " partly supported: particle collision threaded. Cloth stays single-threaded and the UnhobbleX+ cloth preview is not available on this build."
             else:
                 g.core_text = ("This PhysX 2.8.1 core is a build UnhobbleX does not know: no speed-up." + _found(core) +
                                " Supported: 2.8.1.51 (PhysX System Software 9.10.0513), 2.8.1.33 (the PhysX 9.09.0814 that comes with the game) and 2.8.1.58 (PhysX 9.23, collision only).")

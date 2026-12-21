@@ -26,6 +26,7 @@
 #define PC_GAME_ARKHAM_CITY 7     // Batman: Arkham City (par_bl2.c collision and SPH)
 #define PC_GAME_BUREAU   9        // The Bureau: XCOM Declassified (par_bl2.c collision and SPH); 8 is taken by the open Crazy Machines 2 change
 #define PC_GAME_ALICE    10       // Alice: Madness Returns (par_bl2.c collision and SPH)
+#define PC_GAME_DARKEST  11       // Darkest of Days (par_280.c collision stage on the 2.8.1.57/58 runtime)
 
 #define PC_FLAG_PAR      1                  // step ran in parallel
 #define PC_FLAG_SMALL    2                  // hook on, but too little work: ran serially

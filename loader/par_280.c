@@ -32,6 +32,9 @@ static const Core280 g_cores[] = {
     { "2.7.3.57 runtime (Cryostasis, PhysX 9.23.1019, 5,315,112 bytes)", 0x20B0F0, 0x207E28, 0x20B040, 0x20B19E, 1 },
     // PhysX System Software 9.09.0814, the one Arkham Asylum brings along: the 2.8.1.51 entry above moved (stage and everything under it identical)
     { "2.8.1.33 (Arkham Asylum, PhysX 9.09.0814, 4,543,768 bytes)",    0x2D9210, 0x2A6A0C, 0x2D9140, 0x2D92CF },
+    // PhysX System Software 9.19.0218 (GOG's and Lutris' Darkest of Days set-ups): 2.8.1.58's code byte for byte at the same addresses; only
+    // pointers into .rdata moved (16-144 bytes) and the build paths differ. The stage, the packet function and both call sites are identical.
+    { "2.8.1.57 (PhysX 9.19.0218, 5,833,784 bytes)",                   0x249EE0, 0x2463E8, 0x249E30, 0x249F8E, 1 },
 };
 #define NARGS           13
 #define MAX_WORKERS     31
