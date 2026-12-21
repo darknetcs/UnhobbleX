@@ -81,9 +81,12 @@ static void run_one(Def* d)
     else run_packet(d, d->a[1], d->a[2]);
     QueryPerformanceCounter(&b); d->dt = b.QuadPart - a.QuadPart;
 }
+extern void par_281_conv_piece(int on);     // par_281_conv.c: checks the SSE mode once per piece instead of on every particle-shape test
 static void run_loop(Job* j)
 {
+    par_281_conv_piece(1);
     for (;;) { LONG i = _InterlockedIncrement(&j->next) - 1; if ((unsigned)i >= j->n) break; run_one(&j->d[i]); }
+    par_281_conv_piece(0);
 }
 static DWORD WINAPI worker_main(LPVOID p)
 {
