@@ -127,6 +127,7 @@ loader/par_shortcuts.h
 loader/par_sound.c
 loader/par_sound.h
 loader/par_sound.rc
+loader/par_waitdiag.c
 loader/par_wine_math.c
 loader/par_wine_math_test.c
 loader/physx_loader.c

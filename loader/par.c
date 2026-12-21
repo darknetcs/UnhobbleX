@@ -40,6 +40,9 @@ extern void par_281_conv_report(void);
 #ifdef PAR_281_REC
 extern void par_281_rec_install(unsigned char* base); extern void par_281_rec_flush(void);   // diagnostic build only (par_281_rec.c)
 #endif
+#ifdef PAR_WAITDIAG
+extern void par_waitdiag_install(void); extern void par_waitdiag_report(void);                 // diagnostic build only (par_waitdiag.c)
+#endif
 extern void par_273_install(unsigned char* base);
 extern void par_283_tri_install(unsigned char* base, const char* dir);
 extern void ll_debris_install(unsigned char* core, const char* dir);
@@ -917,6 +920,9 @@ void par_report(void)
 #ifdef PAR_281_REC
     par_281_rec_flush();
 #endif
+#ifdef PAR_WAITDIAG
+    par_waitdiag_report();
+#endif
     par_cloth_report();
     qreport();
     qcreport();
@@ -1108,6 +1114,9 @@ void par_install(HMODULE core, const char* dir)
             par_wine_math_install(g_ctl->dir);         // under Wine: its slow msvcr80 square root and floor, exact (par_wine_math.c)
 #ifdef PAR_281_REC
             par_281_rec_install(g_base);
+#endif
+#ifdef PAR_WAITDIAG
+            par_waitdiag_install();
 #endif
             logf_("par: hook installed in core %s (%s; collision stage only on this build), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
                   darkest ? "Darkest of Days" : "Arkham Asylum", enabled ? "ENABLED" : "dormant", n);
