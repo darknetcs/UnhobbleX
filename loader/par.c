@@ -35,6 +35,7 @@ extern int  par_280_install(unsigned char* base, int which);
 extern int  par_281_hash_install(unsigned char* base);
 extern int  par_281_conv_install(unsigned char* base);
 extern int  par_281_nbr_install(unsigned char* base, const char* dir);
+extern void par_wine_math_install(const char* dir);
 extern void par_281_conv_report(void);
 #ifdef PAR_281_REC
 extern void par_281_rec_install(unsigned char* base); extern void par_281_rec_flush(void);   // diagnostic build only (par_281_rec.c)
@@ -1104,6 +1105,7 @@ void par_install(HMODULE core, const char* dir)
             par_281_hash_install(g_base);         // exact table CRC for the fluid grid-cell hash (par_281_hash.c)
             par_281_conv_install(g_base);         // exact SSE2 particle-convex and particle-triangle tests (par_281_conv.c)
             par_281_nbr_install(g_base, g_ctl->dir);   // the fluid neighbour search on the pool, exact (par_281_nbr.c)
+            par_wine_math_install(g_ctl->dir);         // under Wine: its slow msvcr80 square root and floor, exact (par_wine_math.c)
 #ifdef PAR_281_REC
             par_281_rec_install(g_base);
 #endif
