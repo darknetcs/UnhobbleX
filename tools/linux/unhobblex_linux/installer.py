@@ -85,6 +85,11 @@ DEFS = [
             effects="smoke, dust and debris particles"),
     GameDef("Cryostasis Tech Demo", "", "", "cryostasis.exe", 0, system_loader=True, runtime="2.7.3", bundled="PhysX/PhysX_8.11.18_SystemSoftware.exe",
             effects="water and debris"),
+    # The full game (tested: the 505 Games / 1C retail disc, cryostasis.exe 3,051,520 bytes, CRC 6052A64F) has the demo's exe name and the same 2.7.3
+    # fluids; it ships no PhysXLoader.dll and no PhysX installer in its folder, so it takes the runtime installed in its prefix. Only the demo has
+    # TechDemoLauncher.exe, which tells the two apart (_is_game_dir).
+    GameDef("Cryostasis", "", "", "cryostasis.exe", 0, system_loader=True, runtime="2.7.3",
+            effects="water, icicles and sparks", hint="Options → Video → PhysX effects: on"),
     # dxvk.conf: its fluid labs read back write-only buffers, which is very slow under DXVK without this option.
     GameDef("Crazy Machines 2", "Crazy Machines 2", "", "cm2.exe", 18400, runtime="2.7.5", download=PHYSX_909_1112,
             aside=("PhysXCore.dll", "PhysXCooking.dll"), dxvk=("d3d9.cachedWriteOnlyBuffers", "True"), effects="liquids"),
@@ -267,6 +272,8 @@ def _is_game_dir(d, directory):
         exe = ci_join(d.exe_dir(directory), d.exe)
         if not os.path.isfile(exe) or (not d.system_loader and not os.path.isfile(os.path.join(directory, "PhysXLoader.dll"))):
             return False
+        if d.exe == "cryostasis.exe":                       # the tech demo and the full game: only the demo has its launcher
+            return os.path.isfile(ci_join(d.exe_dir(directory), "TechDemoLauncher.exe")) == (d.name == "Cryostasis Tech Demo")
         if d.app_id not in (50130, 50280):
             return True
         demo = os.path.getsize(exe) == 24942232 and crc32(exe) == 0x9CFF890B
@@ -790,7 +797,7 @@ def _check_core(g):
                 return
             crc = crc32(core)
             if (size, crc) in ((CORE_CRYO, CORE_CRYO_CRC), (CORE_CRYO28, CORE_CRYO28_CRC), (CORE_CRYO57, CORE_CRYO57_CRC)):
-                which = "2.7.3.50" if size == CORE_CRYO else "2.7.3.28 (the one the demo installs)" if size == CORE_CRYO28 else "2.7.3.57 (current NVIDIA PhysX 9.23)"
+                which = "2.7.3.50" if size == CORE_CRYO else "2.7.3.28 (PhysX 8.11.18, the one the Tech Demo installs)" if size == CORE_CRYO28 else "2.7.3.57 (current NVIDIA PhysX 9.23)"
                 g.core_ok, g.core_text = True, "PhysX " + which + " supported: particle collision, neighbour search and SPH passes threaded, exact helper speed-ups."
             else:
                 g.core_text = ("This PhysX 2.7.3 runtime is a build UnhobbleX does not know: no speed-up." + _found(core) +

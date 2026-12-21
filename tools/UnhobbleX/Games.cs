@@ -80,6 +80,10 @@ namespace UnhobbleX
             // not on Steam (AppId 0): found through "Add a game folder…". The exe refuses to start without the launcher's -exec argument.
             new GameDef { Name = "Cryostasis Tech Demo", SteamDir = "", Tail = "", Exe = "cryostasis.exe", SystemLoader = true, RuntimeVersion = "2.7.3", Args = "-exec \"@g.benchmark 1\"", Bundled = @"PhysX\PhysX_8.11.18_SystemSoftware.exe",
                           Effects = "water and debris" },
+            // the full game (tested: the 505 Games / 1C retail disc, cryostasis.exe 3,051,520 bytes, CRC 6052A64F): the demo's exe name and the same 2.7.3
+            // fluids, no PhysXLoader.dll or PhysX installer of its own (the installed runtime). Only the demo has TechDemoLauncher.exe (IsGameDir).
+            new GameDef { Name = "Cryostasis", SteamDir = "", Tail = "", Exe = "cryostasis.exe", SystemLoader = true, RuntimeVersion = "2.7.3",
+                          Effects = "water, icicles and sparks", Hint = "Options → Video → PhysX effects: on" },
         };
         public const string PhysXDownload = "https://www.nvidia.com/en-us/drivers/physx/physx-9-23-1019-driver/";
         const long CoreBl2 = 4318208, Core283New = 4788776, Core283Old = 3032416; const uint CoreBl2Crc = 0x986310DDu;
@@ -250,6 +254,8 @@ namespace UnhobbleX
             {
                 string exe = Path.Combine(dir, d.Exe);
                 if (!File.Exists(exe) || (!d.SystemLoader && !File.Exists(Path.Combine(dir, "PhysXLoader.dll")))) return false;
+                if (d.Exe == "cryostasis.exe")          // the tech demo and the full game: only the demo has its launcher
+                    return File.Exists(Path.Combine(dir, "TechDemoLauncher.exe")) == (d.Name == "Cryostasis Tech Demo");
                 if (d.AppId != 50130 && d.AppId != 50280) return true;
                 bool demo = new FileInfo(exe).Length == 24942232 && Crc32(exe) == 0x9CFF890Bu;
                 if (d.AppId == 50280) return demo;
@@ -721,7 +727,7 @@ namespace UnhobbleX
                     else if ((len == CoreCryo && crc == CoreCryoCrc) || (len == CoreCryo28 && crc == CoreCryo28Crc) || (len == CoreCryo57 && crc == CoreCryo57Crc))
                     {
                         g.CoreOk = true;
-                        g.CoreText = "PhysX " + (len == CoreCryo ? "2.7.3.50" : len == CoreCryo28 ? "2.7.3.28 (the one the demo installs)" : "2.7.3.57 (current NVIDIA PhysX 9.23)")
+                        g.CoreText = "PhysX " + (len == CoreCryo ? "2.7.3.50" : len == CoreCryo28 ? "2.7.3.28 (PhysX 8.11.18, the one the Tech Demo installs)" : "2.7.3.57 (current NVIDIA PhysX 9.23)")
                                    + " supported: particle collision, neighbour search and SPH passes threaded, exact helper speed-ups. Simulator checks passed; about 4.7x the frame rate in the demo (measured on 2.7.3.50).";
                     }
                     else g.CoreText = "This PhysX 2.7.3 runtime is a build UnhobbleX does not know: no speed-up." + Found(core) + " Supported: 2.7.3.50 (PhysX System Software 9.10.0513), 2.7.3.28 (the PhysX 8.11.18 that comes with the demo) and 2.7.3.57 (PhysX 9.23).";

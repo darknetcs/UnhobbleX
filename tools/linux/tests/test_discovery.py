@@ -155,11 +155,11 @@ class Discovery(unittest.TestCase):
     def test_lutris_database_only_installed_wine_games(self):
         pfx = make_prefix(self.h("Games", "cryostasis"))
         game = os.path.join(pfx, "drive_c", "Cryostasis TechDemo")
-        touch(os.path.join(game, "cryostasis.exe"))
         other = self.h("native", "cryo")
-        touch(os.path.join(other, "cryostasis.exe"))
         gone = self.h("old", "cryo")
-        touch(os.path.join(gone, "cryostasis.exe"))
+        for d in (game, other, gone):
+            touch(os.path.join(d, "cryostasis.exe"))
+            touch(os.path.join(d, "TechDemoLauncher.exe"))
         self.lutris([
             ("cryostasis", "wine", 1,
              "game:\n  exe: drive_c/Cryostasis TechDemo/cryostasis.exe\n  prefix: '%s'\nwine:\n  version: ge-proton\n" % pfx, pfx),
@@ -221,8 +221,28 @@ class Discovery(unittest.TestCase):
         pfx = make_prefix(self.h("wine", "cryo"))
         game = os.path.join(pfx, "drive_c", "Cryostasis TechDemo")
         touch(os.path.join(game, "cryostasis.exe"))
+        touch(os.path.join(game, "TechDemoLauncher.exe"))
         g = ins.identify(game)
+        self.assertEqual(g.d.name, "Cryostasis Tech Demo")
         self.assertEqual(g.prefix.root, pfx)
+
+    def test_cryostasis_full_game_and_tech_demo_told_apart(self):
+        # the retail game and the demo share cryostasis.exe; only the demo has TechDemoLauncher.exe. One prefix with both, as Lutris set it up here.
+        pfx = make_prefix(self.h("Games", "cryostasis"))
+        demo = os.path.join(pfx, "drive_c", "Cryostasis TechDemo")
+        touch(os.path.join(demo, "cryostasis.exe"))
+        touch(os.path.join(demo, "TechDemoLauncher.exe"))
+        full = os.path.join(pfx, "drive_c", "Program Files (x86)", "505games", "1C", "Cryostasis")
+        touch(os.path.join(full, "cryostasis.exe"))
+        self.lutris([
+            ("cryostasis", "wine", 1, "game:\n  exe: drive_c/Cryostasis TechDemo/cryostasis.exe\n  prefix: '%s'\n" % pfx, pfx),
+            ("cryostasis-setup", "wine", 1, "game:\n  exe: %s/cryostasis.exe\n  prefix: %s\n" % (full, pfx), pfx),
+        ])
+        self.assertEqual([g.dir for g in self.copies("Cryostasis Tech Demo")], [demo])
+        found = self.copies("Cryostasis")
+        self.assertEqual([g.dir for g in found], [full])
+        self.assertEqual(found[0].prefix.root, pfx)
+        self.assertEqual(ins.identify(full).d.name, "Cryostasis")
 
     def test_live_monitor_matches_copy_through_its_prefix(self):
         a, _ = self.steam_game("Metro 2033", 43110)
