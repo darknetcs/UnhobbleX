@@ -206,13 +206,15 @@ static HMODULE load_module_as(const char* local, const char* name, unsigned ver)
                   ver >> 24, (ver >> 16) & 0xff, (ver >> 8) & 0xff);
         } else {
             HMODULE m = LoadLibraryA(path);
-            logf_("load %s (local) -> %p (err %lu)", path, (void*)m, GetLastError());
+            if (m) logf_("load %s (local) -> %p", path, (void*)m);   // GetLastError is only meaningful when the load failed
+            else logf_("load %s (local) -> NULL (err %lu)", path, GetLastError());
             if (m) return m;
         }
     }
     if (has_pinned) {
         HMODULE m = LoadLibraryExA(pinned, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-        logf_("load %s (pinned) -> %p (err %lu)", pinned, (void*)m, GetLastError());
+        if (m) logf_("load %s (pinned) -> %p", pinned, (void*)m);
+        else logf_("load %s (pinned) -> NULL (err %lu)", pinned, GetLastError());
         if (m) return m;
     }
     { HMODULE m = load_runtime(name, ver, 0); if (m) return m; }
