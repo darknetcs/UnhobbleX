@@ -48,6 +48,10 @@ static const Bl2Build g_builds[] = {
     { "2.8.4.6 (Arkham City, 3,569,000 bytes)", 3569000, 0x0048B81Fu, 0x237070, 0x237222, 0x236850, 0x02AF60, 0xE524, 0x1012B0, 0x14C, PC_GAME_ARKHAM_CITY, 0 },
     // The Bureau: XCOM Declassified's own core (Binaries\Win32): collision, SPH and read-only createFluid diagnostics.
     { "2.8.4.8 (The Bureau: XCOM Declassified, 4,029,440 bytes)", 4029440, 0xDD52B838u, 0x24DB00, 0x24DCB2, 0x24D2D0, 0x0379E0, 0xE52C, 0x117850, 0x184, PC_GAME_BUREAU, 0 },
+    // Borderlands: The Pre-Sequel's own core (Binaries\Win32): BL2's 2.8.4.6 code built again (14 June 2012), within a few hundred bytes of The Bureau's
+    // addresses and the same file size as its core, so it is told apart by the signatures at these addresses and then the CRC. Collision, SPH and
+    // read-only createFluid diagnostics; BL2's own-fluid hooks are not ported (they need the game's exe).
+    { "2.8.4.6 (Borderlands: The Pre-Sequel, 4,029,440 bytes)", 4029440, 0x721E6935u, 0x24DBE0, 0x24DD92, 0x24D3B0, 0x037960, 0xE52C, 0x117990, 0x184, PC_GAME_TPS, 0 },
     // Alice: Madness Returns' own core (Binaries\Win32, the loader is in PhysXLocal below it): Arkham City's fluid code, instruction for instruction, at other addresses.
     { "2.8.4.4 (Alice: Madness Returns, 3,567,104 bytes)", 3567104, 0xC5BC4653u, 0x235580, 0x235732, 0x234D60, 0x0377E0, 0xE524, 0x10D060, 0x14C, PC_GAME_ALICE, 0 },
 };

@@ -62,6 +62,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | Mirror's Edge | Works in UnhobbleX and UnhobbleX+ (Direct3D 9). UnhobbleX Max not tested yet. |
 | Cryostasis Tech Demo (Lutris) | Works (Direct3D 11). Heavy water steps: 28-34 ms of physics work done in about 3-4 ms. |
 | The Bureau: XCOM Declassified | Works (Direct3D 10). With a 120 fps limit: 11-13 fps in Original PhysX against 115-120 in UnhobbleX at the green reactor, 15-17 against about 120 at the chasm with the hypercube. |
+| Borderlands: The Pre-Sequel (Windows build, Proton) | Works (Direct3D 9). Everything at max, shooting barrels: up to about 250 fps in Original PhysX against up to about 800 in UnhobbleX (peaks read from the overlay, one scene). |
 | Alice: Madness Returns (EA app, Lutris) | Works (Direct3D 9). With the game's 31 fps limit raised to 62: about 17-25 fps in Original PhysX in a heavy ink fight; after switching to UnhobbleX there it climbed to 54 within 19 seconds, and most of the session ran at about 60. Loader copied in by hand. |
 | Darkest of Days (Lutris) | Works (OpenGL, so no overlay). Built-in benchmark: about 2.5 fps in Original PhysX against about 32 in UnhobbleX on average, final score 41; the first mission's opening about 49 fps. |
 
@@ -77,6 +78,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Batman: Arkham Asylum GOTY (Steam) | Particle/fluid collision and cloth. Uses the bundled PhysX. |
 | Batman: Arkham City GOTY (Steam) | Particle/fluid collision, SPH, and cloth. UnhobbleX+ simplifies dense smoke and lowers cloth update rate (experimental). |
 | The Bureau: XCOM Declassified (Steam) | Particle/fluid collision, SPH, and APEX particle effects. Set up from the Linux panel; not tested on Windows yet. |
+| Borderlands: The Pre-Sequel (Steam) | Particle/fluid collision and SPH. The Windows build only, under Proton on Linux (Steam installs the native Linux build unless a Proton version is chosen). Set up from the Linux panel; not tested on Windows yet. |
 | Alice: Madness Returns (EA app) | Particle/fluid collision and SPH (the ink and the shards), not the cloth. Set up from the Linux panel; the game is not tested on Windows yet, and the Steam version not at all. |
 | Mafia II Classic (Steam) | Particles and cloth on the bundled 2010 PhysX build. |
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |

@@ -58,6 +58,10 @@ PHYSX_909_1112 = Bundle(35989856, "2.7.5.22", 4789528, 0x1AB00C3B, "the build it
 DEFS = [
     GameDef("Borderlands 2", "Borderlands 2", "Binaries/Win32", "Borderlands2.exe", 49520, local_core=True,
             effects="liquids, goo and debris", hint="Video settings → PhysX Effects: Medium or High"),
+    # The Windows build (under Proton; Steam installs Aspyr's native Linux build unless a Proton version is forced): its own 2.8.4.6 core, BL2's code
+    # built again (loader/par_bl2.c).
+    GameDef("Borderlands: The Pre-Sequel", "BorderlandsPreSequel", "Binaries/Win32", "BorderlandsPreSequel.exe", 261640, local_core=True,
+            effects="liquids and debris", hint="Video settings → PhysX Effects: Medium or High"),
     GameDef("Metro 2033", "Metro 2033", "", "metro2033.exe", 43110, system_loader=True, bundled="install/PhysX_10.02.22_9.10.0222_SystemSoftware.exe",
             effects="debris and particles", hint="Options → Advanced PhysX: on"),
     GameDef("Metro: Last Light", "Metro Last Light", "", "MetroLL.exe", 43160, local_core=True, cloth=True,
@@ -101,6 +105,7 @@ CORE_283_GOG, CORE_283_GOG_CRC = 4793792, 0xE75ADD6C
 CORE_LAST_LIGHT, CORE_LAST_LIGHT_CRC = 3421504, 0x31808860
 CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC = 3569000, 0x0048B81F
 CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
+CORE_TPS, CORE_TPS_CRC = 4029440, 0x721E6935                # the Pre-Sequel's 2.8.4.6: The Bureau's file size, another build
 CORE_ALICE, CORE_ALICE_CRC = 3567104, 0xC5BC4653
 CORE_ARKHAM, CORE_ARKHAM_CRC = 4113760, 0xE7E0E2FA
 CORE_ARKHAM58, CORE_ARKHAM58_CRC = 5827112, 0xC20196E2
@@ -515,7 +520,7 @@ def _mafia2(d):
 
 
 def reads_effects(d):
-    return d.exe in ("Borderlands2.exe", "ShippingPC-BmGame.exe", "BatmanAC.exe", "metro2033.exe", "MetroLL.exe", "MirrorsEdge.exe",
+    return d.exe in ("Borderlands2.exe", "BorderlandsPreSequel.exe", "ShippingPC-BmGame.exe", "BatmanAC.exe", "metro2033.exe", "MetroLL.exe", "MirrorsEdge.exe",
                      "AliceMadnessReturns.exe") or _mafia2(d)
 
 
@@ -527,6 +532,8 @@ def _setting_files(g):
     try:
         if d.exe == "Borderlands2.exe":
             out.append(ci_join(docs, "My Games/Borderlands 2/WillowGame/Config/WillowEngine.ini"))
+        elif d.exe == "BorderlandsPreSequel.exe":
+            out.append(ci_join(docs, "My Games/Borderlands The Pre-Sequel/WillowGame/Config/WillowEngine.ini"))
         elif d.exe == "ShippingPC-BmGame.exe":
             out.append(ci_join(docs, "Square Enix/Batman Arkham Asylum GOTY/BmGame/Config/BmEngine.ini"))
         elif d.exe == "BatmanAC.exe":        # the launcher's choice (UserEngine.ini, UTF-16) is applied over BmEngine.ini at start: both must say on
@@ -560,7 +567,7 @@ def _mafia2_schema(directory):
 
 
 def _ini_section(d):
-    return "SystemSettings" if d.exe == "Borderlands2.exe" else "Engine.Engine"
+    return "SystemSettings" if d.exe in ("Borderlands2.exe", "BorderlandsPreSequel.exe") else "Engine.Engine"
 
 
 BOOL_PATTERN = "True|False"
@@ -741,6 +748,11 @@ def _check_core(g):
             elif d.exe == "BatmanAC.exe":
                 if _sized(local, CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC):
                     g.core_ok, g.core_text = True, "Verified PhysX build: particle collision, SPH and cloth threading. UnhobbleX+ offers an experimental smoke and cloth preview."
+                else:
+                    g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
+            elif d.exe == "BorderlandsPreSequel.exe":
+                if _sized(local, CORE_TPS, CORE_TPS_CRC):
+                    g.core_ok, g.core_text = True, "PhysX 2.8.4.6 supported (new, little tested): particle collision and SPH threading."
                 else:
                     g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
             elif d.exe == "TheBureau.exe":

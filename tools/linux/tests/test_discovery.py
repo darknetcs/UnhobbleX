@@ -102,6 +102,18 @@ class Discovery(unittest.TestCase):
         return [g for g in ins.find_games() if g.d.name == name and g.dir]
 
     # ------------------------------------------------------------ tests
+    def test_pre_sequel_steam_copy(self):
+        # the Windows build under Proton: exe and its own loader in Binaries/Win32, settings in the prefix's My Games folder
+        game, lib = self.steam_game(os.path.join("BorderlandsPreSequel", "Binaries", "Win32"), 261640)
+        touch(os.path.join(game, "BorderlandsPreSequel.exe"))
+        touch(os.path.join(game, "PhysXLoader.dll"))
+        found = self.copies("Borderlands: The Pre-Sequel")
+        self.assertEqual([g.dir for g in found], [game])
+        self.assertEqual(found[0].store, "Steam")
+        self.assertTrue(ins.reads_effects(found[0].d))
+        self.assertEqual(ins._ini_section(found[0].d), "SystemSettings")
+        self.assertEqual(self.copies("Borderlands 2"), [])
+
     def test_steam_and_gog_copy_both_listed(self):
         steam_dir, _ = self.steam_game("Metro 2033", 43110)
         touch(os.path.join(steam_dir, "metro2033.exe"))

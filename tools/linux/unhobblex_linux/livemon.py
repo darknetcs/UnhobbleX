@@ -37,7 +37,7 @@ OFF, EXACT, ENHANCED, PROMAX, GPU = range(5)          # Modes.cs PhysMode
 STATUS_ABSENT, STATUS_READY, STATUS_ACTIVE, STATUS_FAILED = range(4)
 OVL_SUPPORTED, OVL_WAITING, OVL_ACTIVE, OVL_NO_DXGI, OVL_NO_FPS, OVL_FAILED, OVL_NO_HOOK = 0x100, 0, 1, 2, 3, 4, 5
 
-GAME_NAMES = {"borderlands2.exe": "Borderlands 2", "metro2033.exe": "Metro 2033", "metroll.exe": "Metro: Last Light",
+GAME_NAMES = {"borderlands2.exe": "Borderlands 2", "borderlandspresequel.exe": "Borderlands: The Pre-Sequel", "metro2033.exe": "Metro 2033", "metroll.exe": "Metro: Last Light",
               "shippingpc-bmgame.exe": "Batman: Arkham Asylum", "batmanac.exe": "Batman: Arkham City", "mafia2.exe": "Mafia II",
               "mirrorsedge.exe": "Mirror's Edge", "cryostasis.exe": "Cryostasis", "cm2.exe": "Crazy Machines 2",
               "thebureau.exe": "The Bureau: XCOM Declassified", "alicemadnessreturns.exe": "Alice: Madness Returns",
