@@ -70,6 +70,8 @@ loader/par_281_conv.c
 loader/par_281_conv_test.c
 loader/par_281_hash.c
 loader/par_281_hash_test.c
+loader/par_281_nbr.c
+loader/par_281_nbr_test.c
 loader/par_281_rec.c
 loader/par_281_rec_test.c
 loader/me_shard_sleep.h

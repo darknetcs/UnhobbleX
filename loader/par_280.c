@@ -63,7 +63,7 @@ static Cost* cost_of(void* key)
     old->key = key; old->us = 20.0; old->stamp = ++g_cost_stamp; return old;
 }
 
-typedef struct Job { Def* d; unsigned n; volatile LONG next; unsigned short cw; unsigned csr; } Job;
+typedef struct Job { Def* d; unsigned n; volatile LONG next; unsigned short cw; unsigned csr; void (*fn)(void* ctx, unsigned task); void* ctx; } Job;   // fn: other work (par_280_for)
 typedef struct Worker { HANDLE th, go, done; } Worker;
 static Worker g_w[MAX_WORKERS]; static int g_nw; static Job* volatile g_job;
 static int me_sleep_stage;
@@ -84,6 +84,7 @@ static void run_one(Def* d)
 extern void par_281_conv_piece(int on);     // par_281_conv.c: checks the SSE mode once per piece instead of on every particle-shape test
 static void run_loop(Job* j)
 {
+    if (j->fn) { for (;;) { LONG i = _InterlockedIncrement(&j->next) - 1; if ((unsigned)i >= j->n) return; j->fn(j->ctx, (unsigned)i); } }
     par_281_conv_piece(1);
     for (;;) { LONG i = _InterlockedIncrement(&j->next) - 1; if ((unsigned)i >= j->n) break; run_one(&j->d[i]); }
     par_281_conv_piece(0);
@@ -217,7 +218,7 @@ void* __cdecl par280_flush(void)
                 Def* t = &q->t[nt++]; *t = *d; t->a[1] = out; t->a[2] = end; t->weight = units; out = end;
             }
         }
-        Job j; j.d = q->t; j.n = nt; j.next = 0;
+        Job j; j.d = q->t; j.n = nt; j.next = 0; j.fn = NULL; j.ctx = NULL;
         { unsigned short cw; __asm { fnstcw cw } j.cw = cw; j.csr = _mm_getcsr(); }
         int helpers = (int)nt - 1; if (helpers > want - 1) helpers = want - 1;
         { double min_us = ctl->min_us < 0 ? 0 : ctl->min_us; if (pred_us < min_us && !g_unit_override) helpers = 0; }   // not worth waking anybody
@@ -262,6 +263,28 @@ void* __cdecl par280_flush(void)
             s_ser = s_par = 0; s_n = 0; g_st_work = g_st_max = g_st_pieces = g_st_units = g_st_helpers = 0; }
     }
     return q->ret;
+}
+
+// Other work on the same pool, from the physics thread outside the collision stage (par_281_nbr.c): fn(ctx, 0..ntasks-1) on the helpers and the caller,
+// with the caller's x87 control word and MXCSR. Returns 0 without running anything when the pool is in use (another scene's stage) or Off is selected.
+int par_280_for(void (*fn)(void* ctx, unsigned task), void* ctx, unsigned ntasks)
+{
+    ParCtl* ctl = g_ctl;
+    if (!ctl->enabled || _InterlockedCompareExchange(&g_busy, 1, 0) != 0) return 0;
+    int want = ctl->threads; if (want > MAX_WORKERS + 1) want = MAX_WORKERS + 1;
+    Job j; memset(&j, 0, sizeof(j)); j.fn = fn; j.ctx = ctx; j.n = ntasks;
+    { unsigned short cw; __asm { fnstcw cw } j.cw = cw; j.csr = _mm_getcsr(); }
+    int helpers = (int)ntasks - 1; if (helpers > want - 1) helpers = want - 1;
+    if (helpers > 0) { ensure_pool(helpers); if (helpers > g_nw) helpers = g_nw; }
+    if (helpers > 0) {
+        g_job = &j;
+        for (int i = 0; i < helpers; ++i) SetEvent(g_w[i].go);
+        run_loop(&j);
+        HANDLE h[MAX_WORKERS]; for (int i = 0; i < helpers; ++i) h[i] = g_w[i].done;
+        WaitForMultipleObjects((DWORD)helpers, h, TRUE, INFINITE);
+    } else run_loop(&j);
+    _InterlockedExchange(&g_busy, 0);
+    return 1;
 }
 
 // replaces `call 2B4030` in 28E480: [ret][14 args] on the stack, ecx = this; the stage pops its own arguments

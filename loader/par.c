@@ -34,6 +34,7 @@ extern int  par_bl2_try_install(HMODULE core, int stats, int skip);
 extern int  par_280_install(unsigned char* base, int which);
 extern int  par_281_hash_install(unsigned char* base);
 extern int  par_281_conv_install(unsigned char* base);
+extern int  par_281_nbr_install(unsigned char* base, const char* dir);
 extern void par_281_conv_report(void);
 #ifdef PAR_281_REC
 extern void par_281_rec_install(unsigned char* base); extern void par_281_rec_flush(void);   // diagnostic build only (par_281_rec.c)
@@ -1102,6 +1103,7 @@ void par_install(HMODULE core, const char* dir)
             g_threads = n; par_ctl_set_game(darkest ? PC_GAME_DARKEST : PC_GAME_ARKHAM);
             par_281_hash_install(g_base);         // exact table CRC for the fluid grid-cell hash (par_281_hash.c)
             par_281_conv_install(g_base);         // exact SSE2 particle-convex and particle-triangle tests (par_281_conv.c)
+            par_281_nbr_install(g_base, g_ctl->dir);   // the fluid neighbour search on the pool, exact (par_281_nbr.c)
 #ifdef PAR_281_REC
             par_281_rec_install(g_base);
 #endif
