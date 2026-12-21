@@ -292,9 +292,13 @@ class MonitorPage(Gtk.Box):
 
     def _stats_text(self, b):
         kind = {1: "cloths", 2: "effect samplers"}.get(b.u("last_kind"), "packets")
-        lines = ["Last parallel step: %d %s, %d particles → %d tasks, %d helper threads"
-                 % (b.u("last_packets"), kind, b.u("last_particles"), b.u("last_tasks"), b.u("last_woken")),
-                 "That step: %.2f ms of work finished in %.2f ms" % (b.f("last_work_ms"), b.f("last_wall_ms")),
+        if b.u("enabled"):
+            last = ["Last parallel step: %d %s, %d particles → %d tasks, %d helper threads"
+                    % (b.u("last_packets"), kind, b.u("last_particles"), b.u("last_tasks"), b.u("last_woken")),
+                    "That step: %.2f ms of work finished in %.2f ms" % (b.f("last_work_ms"), b.f("last_wall_ms"))]
+        else:   # Original: the last-step numbers are from before the switch
+            last = ["Last parallel step: n/a (original PhysX is running)", "That step: n/a"]
+        lines = last + [
                  lm.step_stats(self.hist) if self.hist else "No physics steps yet.",
                  "Thread efficiency %.0f%%   (busiest thread: %.2f ms)" % (b.f("avg_eff"), b.f("last_maxthr_ms")),
                  "Steps: %d parallel, %d light (serial), %d with hook off, %d serial because the pool was busy"

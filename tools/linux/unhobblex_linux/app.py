@@ -31,7 +31,8 @@ def _list():
         print("\n%s [%s]%s" % (ins.title(g), g.store or "other", "  RUNNING" if g.running else ""))
         print("  folder:  " + g.dir)
         print("  prefix:  " + (g.prefix.root if g.prefix else "(none yet)"))
-        print("  loader:  " + g.state + (", original kept" if g.has_backup else "") + (", setup incomplete" if g.setup_incomplete else ""))
+        kept = ", added (the game's own files untouched)" if g.added else ", original kept" if g.has_backup else ""
+        print("  loader:  " + g.state + kept + (", setup incomplete" if g.setup_incomplete else ""))
         print("  physx:   %s - %s" % ("supported" if g.core_ok else "NOT supported", g.core_text))
         print("  effects: " + effects_text(g))
         if g.state != ins.ORIGINAL:
@@ -70,9 +71,11 @@ def _live(seconds):
             s = frames.stats(b.u("clock_ms"), 10)
             v = lm.ModeView(b)
             fps = "fps now %.0f avg10s %.0f low %.0f" % s[:3] if s else "no frames yet"
-            print(time.strftime("%H:%M:%S"), "%s | mode %s | threads %d | overlay %d (status %#x) | %s | steps par %d small %d off %d | last wall %.2f ms work %.2f ms | heartbeat %d"
+            # in Original the loader's last-step numbers are those of the last parallel step, from before the switch: not shown
+            last = ("last wall %.2f ms work %.2f ms" % (b.f("last_wall_ms"), b.f("last_work_ms"))) if b.u("enabled") else "last step n/a (original PhysX)"
+            print(time.strftime("%H:%M:%S"), "%s | mode %s | threads %d | overlay %d (status %#x) | %s | steps par %d small %d off %d | %s | heartbeat %d"
                   % (b.name, names.get(v.selected, "?") if v.usable else v.placeholder, b.i("threads"), b.u("overlay_mode"), b.u("overlay_status"), fps,
-                     b.u("calls_par"), b.u("calls_small"), b.u("calls_off"), b.f("last_wall_ms"), b.f("last_work_ms"), b.u("heartbeat")), flush=True)
+                     b.u("calls_par"), b.u("calls_small"), b.u("calls_off"), last, b.u("heartbeat")), flush=True)
         elif not waiting:
             print(time.strftime("%H:%M:%S"), "waiting for a game", flush=True)
             waiting = True

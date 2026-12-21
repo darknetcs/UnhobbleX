@@ -131,7 +131,7 @@ class GameInfo:
     def __init__(self, d, directory=None):
         self.d, self.dir = d, directory
         self.steam, self.store, self.library, self.prefix = False, None, None, None
-        self.state, self.has_backup, self.running = MISSING, False, False
+        self.state, self.has_backup, self.added, self.running = MISSING, False, False, False
         self.core_ok, self.runtime_missing, self.core_text = False, False, ""
         self.setup_incomplete, self.partial = False, False
         self.effects = -1                       # -1 not checked (no prefix or settings file yet), 0 off, 1 on
@@ -415,7 +415,8 @@ def inspect(g):
         g.state = OUTDATED                      # a pin is missing, old, or no longer wanted
     if g.state == CURRENT and (_to_set_aside(g) or _dxvk_missing(g)):
         g.state = OUTDATED                      # Steam put the game's files back (Verify integrity), or dxvk.conf lost the option
-    g.has_backup = _backup(g) is not None or _added_loader(g)
+    g.added = _added_loader(g)                  # our loader was added next to the game (Mirror's Edge): nothing of the game's was replaced
+    g.has_backup = _backup(g) is not None or g.added
     g.running = _running(g.d)
     _check_core(g)
     g.partial = g.core_ok and ("single-threaded" in g.core_text or "partly supported" in g.core_text)
