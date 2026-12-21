@@ -87,6 +87,10 @@ namespace UnhobbleX
             // Steam can keep the original in PhysXLocal. Our loader goes beside the exe, leaving that copy intact.
             new GameDef { Name = "Mirror's Edge (experimental)", SteamDir = "mirrors edge", Tail = "Binaries", Exe = "MirrorsEdge.exe", AppId = 17410, SystemLoader = true, RuntimeVersion = "2.8.0",
                           Effects = "glass, debris and particle collision", Hint = "Options → PhysX: on" },
+            // no longer sold on Steam; disc and Lutris set-ups are found through their launchers or "Add a game folder…". Its own PhysXLoader.dll is the
+            // 2.8.1.4 SDK's; the core comes from the PhysX System Software: 2.8.1.57 (9.19.0218) or 2.8.1.58 (9.23.1019), collision stage only (loader/par.c)
+            new GameDef { Name = "Darkest of Days", SteamDir = "Darkest of Days", Tail = "", Exe = "darkestofdays.exe", AppId = 37700, RuntimeVersion = "2.8.1",
+                          Effects = "smoke, dust and debris particles" },
             // not on Steam (AppId 0): found through "Add a game folder…". The exe refuses to start without the launcher's -exec argument.
             // its own 2.8.4.4 core ("special\Alice2") in Binaries\Win32, loaded through PhysXLocal\PhysXLoader.dll (collision and SPH; docs/ALICE_MADNESS_RETURNS_AUDIT.md)
             new GameDef { Name = "Alice: Madness Returns", SteamDir = "Alice Madness Returns", Tail = @"Binaries\Win32", Exe = "AliceMadnessReturns.exe", AppId = 19680, LocalCore = true, LoaderSub = "PhysXLocal", MadnessPatch = true,
@@ -106,6 +110,7 @@ namespace UnhobbleX
         const long CoreArkhamCity = 3569000; const uint CoreArkhamCityCrc = 0x0048B81Fu;          // Arkham City GOTY's own 2.8.4.6 ("special\bm2-pcpatch")
         const long CoreArkham = 4113760; const uint CoreArkhamCrc = 0xE7E0E2FAu;
         const long CoreArkham58 = 5827112; const uint CoreArkham58Crc = 0xC20196E2u;                // 2.8.1.58 from PhysX 9.23.1019 (current NVIDIA drivers): collision stage only
+        const long Core281v57 = 5833784; const uint Core281v57Crc = 0xDB4C211Du;                    // 2.8.1.57 from PhysX 9.19.0218: 2.8.1.58's code, other pointers into .rdata
         const long CoreArkham33 = 4543768; const uint CoreArkham33Crc = 0xAB09441Au;                // 2.8.1.33 from the PhysX 9.09.0814 that comes with the game: 2.8.1.51 moved
         const long Core283Metro = Runtime283.PX2_8_3_31_SIZE; const uint Core283MetroCrc = 0x2A41ECCEu;                // 2.8.3.31 from the PhysX 9.10.0222 that comes with Metro 2033
         const long CoreMirrors = 3933536; const uint CoreMirrorsCrc = 0x0BCF242Au;      // installed 2.8.0 runtime (PhysX System Software 9.10.0513)
@@ -1036,12 +1041,19 @@ namespace UnhobbleX
                 if (g.Def.RuntimeVersion == "2.8.1")
                 {
                     uint crc = Crc32(core);
+                    string newer = len == CoreArkham58 && crc == CoreArkham58Crc ? "2.8.1.58 (current NVIDIA PhysX 9.23)" : len == Core281v57 && crc == Core281v57Crc ? "2.8.1.57 (PhysX 9.19.0218)" : null;
+                    if (g.Def.Exe == "darkestofdays.exe")       // the loader hooks only these two builds in this game
+                    {
+                        if (newer != null) { g.CoreOk = true; g.CoreText = "PhysX " + newer + " supported: particle collision threaded."; }
+                        else g.CoreText = "This PhysX 2.8.1 core is a build UnhobbleX does not support in this game: no speed-up." + Found(core) + " Supported: 2.8.1.57 (PhysX 9.19.0218) and 2.8.1.58 (PhysX 9.23).";
+                        return;
+                    }
                     if (len == CoreArkham && crc == CoreArkhamCrc)
                     { g.CoreOk = true; g.CoreText = "PhysX 2.8.1.51 supported: particle collision and cloth threading, with in-game cloth gains measured. UnhobbleX+ offers an experimental adaptive cloth budget."; }
                     else if (len == CoreArkham33 && crc == CoreArkham33Crc)
                     { g.CoreOk = true; g.CoreText = "PhysX 2.8.1.33 (the one that comes with the game) supported: particle collision and cloth threading. UnhobbleX+ offers an experimental adaptive cloth budget."; }
-                    else if (len == CoreArkham58 && crc == CoreArkham58Crc)
-                    { g.CoreOk = true; g.CoreText = "PhysX 2.8.1.58 (current NVIDIA PhysX 9.23) partly supported: particle collision threaded. Cloth stays single-threaded and the UnhobbleX+ cloth preview is not available on this build."; }
+                    else if (newer != null)
+                    { g.CoreOk = true; g.CoreText = "PhysX " + newer + " partly supported: particle collision threaded. Cloth stays single-threaded and the UnhobbleX+ cloth preview is not available on this build."; }
                     else g.CoreText = "This PhysX 2.8.1 core is a build UnhobbleX does not know: no speed-up." + Found(core) + " Supported: 2.8.1.51 (PhysX System Software 9.10.0513), 2.8.1.33 (the PhysX 9.09.0814 that comes with the game) and 2.8.1.58 (PhysX 9.23, collision only).";
                     return;
                 }
