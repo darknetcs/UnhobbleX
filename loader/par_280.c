@@ -101,21 +101,26 @@ static void run_one(Def* d)
     else run_packet(d, d->a[1], d->a[2]);
     QueryPerformanceCounter(&b); d->dt = b.QuadPart - a.QuadPart;
 }
+extern void par_281_conv_piece(int on);     // par_281_conv.c: checks the SSE mode once per piece instead of on every particle-shape test
 static void run_deferred(Batch* batch, unsigned slot, void* scratch, int first)
 {
     Def* tasks = (Def*)batch->context;
     unsigned i = batch_claim(batch);
     if (i >= batch->count) return;
     if (slot && !g_helper_work) _InterlockedExchange(&g_helper_work, 1);
+    par_281_conv_piece(1);
     do {
         run_one(&tasks[i]);
         i = batch_claim(batch);
     } while (i < batch->count);
+    par_281_conv_piece(0);
 }
 
 static void run_loop(Job* j)
 {
+    par_281_conv_piece(1);
     for (;;) { LONG i = _InterlockedIncrement(&j->next) - 1; if ((unsigned)i >= j->n) break; run_one(&j->d[i]); }
+    par_281_conv_piece(0);
 }
 static DWORD WINAPI worker_main(LPVOID p)
 {
