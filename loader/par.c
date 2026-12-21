@@ -34,6 +34,7 @@ extern void logf_(const char* fmt, ...);
 #include "mafia_query_cache.h"
 extern int  par_bl2_try_install(HMODULE core, int stats, int skip);
 extern int  par_280_install(unsigned char* base, int which);
+extern int  par_281_hash_install(unsigned char* base);
 extern void par_273_install(unsigned char* base);
 extern void par_283_tri_install(unsigned char* base, const char* dir);
 extern void ll_debris_install(unsigned char* core, const char* dir);
@@ -1223,6 +1224,7 @@ void par_install(HMODULE core, const char* dir)
         if (par_280_install(g_base, is57 ? 8 : 5)) {
             g_threads = n; par_ctl_set_game(darkest ? PC_GAME_DARKEST : PC_GAME_ARKHAM);
             if (!darkest && !is57) par_arkham_ownfluid_install(g_base, dir, 3);
+            par_281_hash_install(g_base);         // exact table CRC for the fluid grid-cell hash (par_281_hash.c)
             logf_("par: hook installed in core %s (%s; collision stage only on this build), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
                   darkest ? "Darkest of Days" : "Arkham Asylum", enabled ? "ENABLED" : "dormant", n);
         }
