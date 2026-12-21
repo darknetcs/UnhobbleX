@@ -36,6 +36,7 @@ extern int  par_bl2_try_install(HMODULE core, int stats, int skip);
 extern int  par_280_install(unsigned char* base, int which);
 extern int  par_281_hash_install(unsigned char* base);
 extern int  par_281_conv_install(unsigned char* base);
+extern int  par_281_nbr_install(unsigned char* base, const char* dir);
 extern void par_281_conv_report(void);
 extern void par_273_install(unsigned char* base);
 extern void par_283_tri_install(unsigned char* base, const char* dir);
@@ -1229,6 +1230,7 @@ void par_install(HMODULE core, const char* dir)
             if (!darkest && !is57) par_arkham_ownfluid_install(g_base, dir, 3);
             par_281_hash_install(g_base);         // exact table CRC for the fluid grid-cell hash (par_281_hash.c)
             par_281_conv_install(g_base);         // exact SSE2 particle-convex and particle-triangle tests (par_281_conv.c)
+            par_281_nbr_install(g_base, g_ctl->dir);   // the fluid neighbour search on the pool, exact (par_281_nbr.c)
             logf_("par: hook installed in core %s (%s; collision stage only on this build), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
                   darkest ? "Darkest of Days" : "Arkham Asylum", enabled ? "ENABLED" : "dormant", n);
         }
