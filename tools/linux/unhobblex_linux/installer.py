@@ -18,9 +18,9 @@ import zlib
 from . import mafia2profile, shortcuts, steam
 from .extras import Bl2Bridge, MirrorsEdge
 from .paths import APP_FILES, ci_join, data_in, loader_path
-from .prefix import WinePrefix, other_installs
+from .prefix import WinePrefix, other_installs, prefix_hint
 
-STEAM_STORE, GOG_STORE, EPIC_STORE = "Steam", "GOG", "Epic"
+STEAM_STORE, GOG_STORE, EPIC_STORE, EA_STORE = "Steam", "GOG", "Epic", "EA app"
 MISSING, ORIGINAL, CURRENT, OUTDATED = "missing", "original", "current", "outdated"
 
 
@@ -132,6 +132,7 @@ class GameInfo:
         self.effects = -1                       # -1 not checked (no prefix or settings file yet), 0 off, 1 on
         self.working, self.last_run_no_work = None, False
         self.start_enabled, self.start_threads = True, default_threads(d)
+        self.copies, self.tag = 1, None         # how many copies of this game were found (Steam and GOG, two Steam libraries, ...); which one this is
 
     @property
     def loader(self):
@@ -279,37 +280,94 @@ def _candidates(d, folder):
 
 
 def identify(folder):
-    """A folder the user picked: the game folder itself, or the folder above its exe sub-folder."""
+    """A folder the user picked: the game folder itself, or the folder above its exe sub-folder.  A folder that Heroic, Lutris or Epic's app
+    installed brings the prefix that launcher runs it in."""
     folder = folder.rstrip("/")
-    libs = steam.libraries()
+    libs, others = steam.libraries(), other_installs()
     for d in DEFS:
         for c in _candidates(d, folder):
             if _is_game_dir(d, c):
-                return inspect(_located(d, c, libs))
+                o = prefix_hint(c, others)
+                return inspect(_located(d, c, libs, o.prefix if o else None, o.store if o else None))
     return None
 
 
+# Where store apps that run inside a Wine prefix (the EA app, Ubisoft Connect, GOG Galaxy or Epic's launcher, set up through Lutris or Heroic)
+# put their games: <drive_c>/<one of these>/<the game's folder name>.  Only these exact folders are looked at, nothing is searched.
+_IN_PREFIX = [("Program Files/EA Games", EA_STORE), ("Program Files (x86)/EA Games", EA_STORE), ("Program Files/Origin Games", EA_STORE),
+              ("Program Files (x86)/Origin Games", EA_STORE), ("Program Files (x86)/GOG Galaxy/Games", GOG_STORE), ("GOG Games", GOG_STORE),
+              ("Program Files/Epic Games", EPIC_STORE), ("Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games", None),
+              ("Program Files (x86)/Steam/steamapps/common", None)]
+
+
+def _in_prefixes(d, prefixes):
+    """Copies of the game inside the drive_c of prefixes that Heroic, Lutris or Epic's app use: (folder, prefix, store)."""
+    names = [n for n in (d.steam_dir, d.name.split(" (")[0].replace(":", "")) if n]
+    for root in prefixes:
+        for sub, store in _IN_PREFIX:
+            base = ci_join(root, "drive_c", sub)
+            if not os.path.isdir(base):
+                continue
+            for n in names:
+                for c in _candidates(d, ci_join(base, n)):
+                    if _is_game_dir(d, c):
+                        yield c, root, store
+
+
+_STORE_ORDER = {STEAM_STORE: 0, GOG_STORE: 1, EPIC_STORE: 2, EA_STORE: 3}
+
+
 def find_games():
-    """One entry per supported game; dir is None when it was not found."""
+    """Every copy of every supported game that was found (a game bought on Steam and on GOG is listed twice), in the order of DEFS; a game
+    with no copy gets one entry with dir None."""
     out, libs, custom, other = [], steam.libraries(), custom_folders(), other_installs()
+    prefixes = []
+    for o in other:
+        p = WinePrefix.at(o.prefix) if o.prefix else None
+        if p and p.root not in prefixes:
+            prefixes.append(p.root)
     for d in DEFS:
-        g = None
+        found, seen = [], set()
+
+        def add(c, prefix=None, store=None):
+            key = os.path.realpath(c)
+            if key not in seen:
+                seen.add(key)
+                found.append(_located(d, c, libs, prefix, store))
         if d.app_id:
             for lib in libs:
                 c = ci_join(lib, "steamapps/common", d.steam_dir, d.tail).rstrip("/")
                 if _is_game_dir(d, c):
-                    g = _located(d, c, libs)
-                    break
-        for folder in custom if g is None else []:
+                    add(c)
+        for folder in custom:
             for c in _candidates(d, folder):
-                if g is None and _is_game_dir(d, c):
-                    g = _located(d, c, libs)
-        for o in other if g is None else []:
+                if _is_game_dir(d, c):
+                    o = prefix_hint(c, other)
+                    add(c, o.prefix if o else None, o.store if o else None)
+        for o in other:
             for c in _candidates(d, o.dir):
-                if g is None and _is_game_dir(d, c):
-                    g = _located(d, c, libs, o.prefix, o.store)
-        out.append(inspect(g) if g else GameInfo(d))
+                if _is_game_dir(d, c):
+                    add(c, o.prefix, o.store)
+        for c, pfx, store in _in_prefixes(d, prefixes):
+            add(c, pfx, store)
+        found.sort(key=lambda g: (_STORE_ORDER.get(g.store, 4), g.dir.lower()))
+        stores = [g.store for g in found]
+        for g in found:
+            g.copies = len(found)
+            g.tag = g.store or "other launcher"
+            if stores.count(g.store) > 1:                   # two copies from the same store: tell them apart by their folder
+                g.tag += " (%s)" % g.dir.rstrip("/")
+            out.append(inspect(g))
+        if not found:
+            out.append(GameInfo(d))
     return out
+
+
+def title(g):
+    """The game's name, with where it came from when there is more than one copy."""
+    if g.copies < 2:
+        return g.d.name
+    return "%s · %s" % (g.d.name, g.tag)
 
 
 def _runtime_core(g, version):

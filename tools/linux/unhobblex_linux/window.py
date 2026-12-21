@@ -114,7 +114,7 @@ class GameCard(Gtk.Box):
         else:
             pill, kind = "Ready to play", "good"
         top = Gtk.Box(spacing=12)
-        name = _label(d.name, "title-3", wrap=True)
+        name = _label(ins.title(g), "title-3", wrap=True)
         name.set_hexpand(True)
         top.append(name)
         badge = Gtk.Label(label=pill, valign=Gtk.Align.CENTER)
@@ -462,7 +462,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def install(self, card):
         g = card.game
-        name = g.d.name
+        name = ins.title(g)
 
         def go():
             verb = "Set up" if g.state == ins.ORIGINAL else "Update" if g.state == ins.OUTDATED else "Reinstall"
@@ -495,7 +495,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def remove(self, card):
         g = card.game
-        name = g.d.name
+        name = ins.title(g)
 
         def verify():
             self.ask("Verify with Steam?", "Let Steam verify %s now, so it puts the game's own PhysXLoader.dll back?" % name, None, "Verify",
@@ -520,7 +520,7 @@ class MainWindow(Adw.ApplicationWindow):
     def turn_on_effects(self, card):
         g = card.game
         self.change(card, "Turning on PhysX effects…", lambda: ins.turn_on_physx_effects(g),
-                    g.d.name + ": PhysX effects are on (a copy of the old settings file was kept).")
+                    ins.title(g) + ": PhysX effects are on (a copy of the old settings file was kept).")
 
     def remove_all(self):
         if self.busy:
@@ -528,9 +528,9 @@ class MainWindow(Adw.ApplicationWindow):
         targets = [c for c in self.cards if c.game.state != ins.ORIGINAL]
         running = [c for c in targets if c.game.running]
         targets = [c for c in targets if not c.game.running]
-        lines = [c.game.d.name for c in targets]
+        lines = [ins.title(c.game) for c in targets]
         if running:
-            lines.append("Not %s: running. Close it first." % ", ".join(c.game.d.name for c in running))
+            lines.append("Not %s: running. Close it first." % ", ".join(ins.title(c.game) for c in running))
         if not targets:
             return
         failed = []
@@ -544,15 +544,15 @@ class MainWindow(Adw.ApplicationWindow):
 
             def after(err):
                 if err:
-                    failed.append("%s: %s" % (c.game.d.name, err))
+                    failed.append("%s: %s" % (ins.title(c.game), err))
                 step(i + 1)
-            self.change(c, "Removing UnhobbleX…", lambda: ins.remove(c.game), c.game.d.name + ": removed.", after)
+            self.change(c, "Removing UnhobbleX…", lambda: ins.remove(c.game), ins.title(c.game) + ": removed.", after)
         self.ask("Remove from all games?", "Put the original files back in these games?", lines, "Remove", lambda: step(0), destructive=True)
 
     def play(self, card):
         try:
             steam.run(card.game.d.app_id)
-            self.toasts.add_toast(Adw.Toast(title="Starting %s through Steam…" % card.game.d.name))
+            self.toasts.add_toast(Adw.Toast(title="Starting %s through Steam…" % ins.title(card.game)))
         except Exception as ex:      # noqa: BLE001
             card.set_message(str(ex), "error")
 

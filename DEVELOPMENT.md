@@ -28,7 +28,7 @@ No NVIDIA SDK or game binaries are needed to build the public application. The S
 | --- | --- |
 | `loader/` | Native loader, core-specific hooks, scheduling, effects bridges, telemetry and overlay. |
 | `tools/UnhobbleX/` | Panel, game discovery/setup, mode logic, scenes and benchmarks. |
-| `tools/linux/` | Native Linux panel for Proton games (Python 3, GTK 4 and libadwaita): game discovery and setup (`installer.py`, a port of `Games.cs`) for Steam, Heroic and Lutris prefixes, mode logic (`livemon.py`, a port of `Modes.cs`) and the Live monitor. Run `tools/linux/unhobblex --help`. |
+| `tools/linux/` | Native Linux panel for Proton games (Python 3, GTK 4 and libadwaita): game discovery and setup (`installer.py`, a port of `Games.cs`) for Steam, Heroic, Lutris and Epic's app (every copy of a game, tested with made-up launcher folders in `tools/linux/tests`: `python3 -B -m unittest discover -s tests` from `tools/linux`), mode logic (`livemon.py`, a port of `Modes.cs`) and the Live monitor. Run `tools/linux/unhobblex --help`. |
 | `SceneCatalog.json` and `scripts/` | Scene definitions, setup/launch helpers and recorded demo takes; the release ships them in `UnhobbleX-files` next to the panel, plus the few synthetic regression tests the release checks run. |
 | `assets/` | Reviewed icon, logo and sound inputs. |
 | `release/` | Explicit source allowlist and package verification helpers. |

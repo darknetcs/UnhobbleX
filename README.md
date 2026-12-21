@@ -35,7 +35,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 
 1. Install GTK 4, libadwaita and msitools (Ubuntu and Debian: `sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 msitools`). msitools unpacks the PhysX copy for the games that need one; nothing is installed into the prefix.
 2. Get this repository, then put the `UnhobbleX-files` folder from the Windows ZIP next to `tools/linux/unhobblex` (or point `UNHOBBLEX_FILES` at it). It holds the loader the games load. You can build the loader yourself instead, see [DEVELOPMENT.md](DEVELOPMENT.md).
-3. Close your games and run `tools/linux/unhobblex`. Steam libraries and their Proton prefixes are found automatically, and so are Heroic (GOG, Epic) and Lutris installs. Set games up from the Games page as on Windows.
+3. Close your games and run `tools/linux/unhobblex`. Steam libraries and their Proton prefixes are found automatically, and so are Heroic (GOG, Epic), Lutris and Epic's own Linux app, plus games that a store app such as the EA app installed inside one of their prefixes. A game you have more than once, for example on Steam and on GOG, is listed once per copy. Set games up from the Games page as on Windows.
 4. Start each game from Steam as usual. The Live monitor connects to the running game through `/dev/shm`, so modes, threads and the overlay can be switched from the panel while you play.
 
 `tools/linux/unhobblex --help` lists the command-line options (`--list`, `--plan`, `--install`, `--remove` and more) for doing the same without the window.

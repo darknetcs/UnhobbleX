@@ -260,6 +260,7 @@ assets/licenses/Jolt.LICENSE.txt
 # Linux: the loader's cross-build and the native panel for games under Proton.
 loader/build.sh
 tools/linux/.gitignore
+tools/linux/tests/test_discovery.py
 tools/linux/unhobblex
 tools/linux/unhobblex_linux/app.py
 tools/linux/unhobblex_linux/extras.py

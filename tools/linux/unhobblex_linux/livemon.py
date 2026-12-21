@@ -371,6 +371,11 @@ class CpuLoad:
 
 def windows_dir_to_game(windows_dir, games):
     """The GameInfo (from installer.find_games) whose folder is the loader's: matched by the folder's last two names, as the drive letters differ."""
+    for g in games:                             # exact first: the loader's Windows folder seen through the game's own prefix (two copies of a game)
+        if g.dir and g.prefix:
+            unix = g.prefix.to_unix(windows_dir.rstrip("\\"))
+            if unix and os.path.realpath(unix) == os.path.realpath(g.dir):
+                return g
     tail = [p.lower() for p in re.split(r"[\\/]+", windows_dir.strip("\\/")) if p][-2:]
     for g in games:
         if g.dir and [p.lower() for p in g.dir.rstrip("/").split("/")][-2:] == tail:

@@ -7,7 +7,8 @@
   unhobblex --threads <game> <n|off>     what the game starts with
   unhobblex --set <field> <value>        write one control field of the running game's block (testing), e.g. --set threads 6
   unhobblex --live [seconds]             print what the live monitor reads, once a second (default: until stopped)
-<game> is a Steam app id, the exe name or part of the game's name."""
+<game> is a Steam app id, the exe name or part of the game's name, or the game's folder (to pick one copy of a game installed twice)."""
+import os
 import sys
 
 from . import installer as ins
@@ -27,7 +28,7 @@ def _list():
         if g.dir is None:
             print("\n%s: not found" % g.d.name)
             continue
-        print("\n%s [%s]%s" % (g.d.name, g.store or "other", "  RUNNING" if g.running else ""))
+        print("\n%s [%s]%s" % (ins.title(g), g.store or "other", "  RUNNING" if g.running else ""))
         print("  folder:  " + g.dir)
         print("  prefix:  " + (g.prefix.root if g.prefix else "(none yet)"))
         print("  loader:  " + g.state + (", original kept" if g.has_backup else "") + (", setup incomplete" if g.setup_incomplete else ""))
@@ -82,13 +83,19 @@ def _find(args):
     if len(args) < 2:
         raise ValueError(args[0] + " needs a game: a Steam app id, the exe name or part of its name.")
     q, hits = args[1], []
+    if os.path.isdir(q):                        # a game folder: picks one copy when the game is installed more than once
+        g = ins.identify(os.path.abspath(q))
+        if g is None:
+            raise ValueError("No supported game in %s." % q)
+        return g
     for g in ins.find_games():
         if g.dir and (q == str(g.d.app_id) or q.lower() == g.d.exe.lower() or q.lower() in g.d.name.lower()):
             hits.append(g)
     if not hits:
         raise ValueError('No installed supported game matches "%s". See --list.' % q)
     if len(hits) > 1:
-        raise ValueError('"%s" matches %d games: %s.' % (q, len(hits), ", ".join(h.d.name for h in hits)))
+        raise ValueError('"%s" matches %d games: %s. Give the game\'s folder instead to pick one.'
+                         % (q, len(hits), "; ".join("%s (%s)" % (ins.title(h), h.dir) for h in hits)))
     return hits[0]
 
 
@@ -119,16 +126,16 @@ def cli(args):
         elif op == "--install":
             g = _find(args)
             ins.install(g)
-            print("%s: set up. %s" % (g.d.name, g.core_text))
+            print("%s: set up. %s" % (ins.title(g), g.core_text))
         elif op == "--remove":
             g = _find(args)
             ins.remove(g, "--force" in args[2:])
-            print(g.d.name + ": UnhobbleX removed, the original files are back.")
+            print(ins.title(g) + ": UnhobbleX removed, the original files are back.")
         elif op == "--effects":
             g = _find(args)
             ins.turn_on_physx_effects(g)
             ins.inspect(g)
-            print("%s: PhysX effects %s" % (g.d.name, effects_text(g)))
+            print("%s: PhysX effects %s" % (ins.title(g), effects_text(g)))
         elif op == "--threads":
             g = _find(args)
             if len(args) < 3:
@@ -137,7 +144,7 @@ def cli(args):
                 ins.save_startup(g, False, g.start_threads)
             else:
                 ins.save_startup(g, True, int(args[2]))
-            print("%s: starts %s" % (g.d.name, "with UnhobbleX on, %d threads" % g.start_threads if g.start_enabled else "on the original PhysX"))
+            print("%s: starts %s" % (ins.title(g), "with UnhobbleX on, %d threads" % g.start_threads if g.start_enabled else "on the original PhysX"))
         else:
             print("Unknown option %s. See --help." % op, file=sys.stderr)
             return 2
