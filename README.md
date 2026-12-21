@@ -46,6 +46,8 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 - Mirror's Edge uses the PhysX that Steam installs into its prefix on the first start. Start the game once, to the main menu, before you set it up.
 - Some games stop drawing while another window has the focus, so to compare modes in the same spot, use F5 / F6 in the game rather than the panel.
 - Under Proton the loader also keeps its live block as a file in `/dev/shm/UnhobbleX`, which the game removes when it closes. An environment variable `PXPAR_NO_SHM=1` in the game's launch options turns that off (the Live monitor then can't connect).
+- Several of these games cap their own frame rate: Mirror's Edge at 62 fps (`TdEngine.ini`), The Bureau at 122 (`XEngine.ini`), through `bSmoothFrameRate` and `MaxSmoothedFrameRate` under `[Engine.Engine]`. Under such a cap UnhobbleX mostly shows up as fewer drops, not a higher number. To measure the real difference, back up the file and raise `MaxSmoothedFrameRate` (or set `bSmoothFrameRate=FALSE`). In The Bureau, a limit of about 60 fps is better for play: above that, some swirls drift outside the bubble that holds them.
+- Darkest of Days on Mesa (AMD and Intel graphics) misses some effects, with or without UnhobbleX. `allow_glsl_120_subset_in_110=true %command%` in the launch options fixes three of its shaders. Its smoke, dust and sparks need `GL_EXT_geometry_shader4`, which Mesa doesn't have, so they need an `opengl32.dll` that adds it: an extension of [opengl-proxy-dod-fix](https://github.com/MadbHatter/opengl-proxy-dod-fix), offered there. `force_gl_vendor="ATI Technologies Inc."` stops its start-up warning about unsupported hardware.
 
 **Tested on Linux** (Ubuntu 26.10, Proton Experimental with DXVK, an 8-core / 16-thread CPU, PhysX on the CPU, every game set up from the Linux panel):
 
@@ -61,6 +63,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | Cryostasis Tech Demo (Lutris) | Works (Direct3D 11). Heavy water steps: 28-34 ms of physics work done in about 3-4 ms. |
 | The Bureau: XCOM Declassified | Works (Direct3D 10). With a 120 fps limit: 11-13 fps in Original PhysX against 115-120 in UnhobbleX at the green reactor, 15-17 against about 120 at the chasm with the hypercube. |
 | Alice: Madness Returns (EA app, Lutris) | Works (Direct3D 9). With the game's 31 fps limit raised to 62: about 17-25 fps in Original PhysX in a heavy ink fight; after switching to UnhobbleX there it climbed to 54 within 19 seconds, and most of the session ran at about 60. Loader copied in by hand. |
+| Darkest of Days (Lutris) | Works (OpenGL, so no overlay). Built-in benchmark: about 2.5 fps in Original PhysX against about 32 in UnhobbleX on average, final score 41; the first mission's opening about 49 fps. |
 
 ## Supported games
 
@@ -79,6 +82,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |
 | Mirror's Edge | Mostly works, though some frame spikes still. |
 | Cryostasis Tech Demo | Particle/fluid collision and SPH on supported PhysX 2.7.3 builds. |
+| Darkest of Days | Particle collision, fluid neighbour search and the fluid hash on the system's PhysX 2.8.1.57 / 2.8.1.58 (NVIDIA's PhysX System Software). Set up from the Linux panel; tested on Windows with the core copied in by hand (the game's own installer only brings AGEIA's 2.8.1.28, which isn't supported). |
 
 For games that use the system-wide PhysX (Metro 2033, Mafia II, Arkham Asylum, Cryostasis), setup unpacks a private copy from the PhysX installer that came with the game, so everyone runs the same build. It doesn't install anything system-wide. Running on a PC that has never had PhysX installed hasn't been fully tested much yet.
 
