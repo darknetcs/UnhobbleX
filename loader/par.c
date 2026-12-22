@@ -1200,6 +1200,12 @@ void par_install(HMODULE core, const char* dir)
     if (g_skip) logf_("par: *** SKIP MODE: fluid collision is NOT executed (timing experiment) ***");
     LARGE_INTEGER f; QueryPerformanceFrequency(&f); g_freq_us = (double)f.QuadPart / 1e6;
     g_base = (unsigned char*)core;
+    {   // profiler zone markers that query the thread and run cpuid on every call with no profiler attached (par_zones.c): every core and APEX build
+        // that has the exact functions (the PhysX 9.23.1019 cores 2.7.1 - 2.8.1, Darkest of Days's APEX_release.dll); no match leaves a module alone
+        extern int par_zones_install(HMODULE mod, const char* what);
+        par_zones_install(core, "PhysXCore.dll");
+        HMODULE apex = GetModuleHandleA("APEX_release.dll"); if (apex) par_zones_install(apex, "APEX_release.dll");
+    }
     if (par_bl2_try_install(core, g_stats, g_skip)) return;              // Borderlands 2 core: see par_bl2.c
     // Installed 2.7.3 runtime core (Cryostasis). It has no packet loop / context constructor to recognise it by; the collision stage is 2.8.0's
     // (par_280.c checks its code and both call sites), so it is identified by the whole file. Cloth is not mapped for this core.
@@ -1238,12 +1244,16 @@ void par_install(HMODULE core, const char* dir)
             par_281_hash_install(g_base);         // exact table CRC for the fluid grid-cell hash (par_281_hash.c)
             par_281_conv_install(g_base);         // exact SSE2 particle-convex and particle-triangle tests (par_281_conv.c)
             par_281_nbr_install(g_base, g_ctl->dir);   // the fluid neighbour search on the pool, exact (par_281_nbr.c)
+            // Darkest of Days: the rest of its fluid step is the 2.7.3.57 pipeline (par_273.h): the cell-hash build, the reorder and the SPH passes on
+            // threads, and the shape lists the boxes above leave out skipped where they cannot reach (par_273_nbr.c, par_273_dyn.c, par_273_coll.c).
+            // After the par_281 hooks, so that it leaves their call sites alone.
+            if (darkest) { par_273_set_build(PAR_273_281); par_273_install(g_base); }
             par_wine_math_install(g_ctl->dir);         // under Wine: its slow msvcr80 square root and floor, exact (par_wine_math.c)
 #ifdef PAR_281_REC
             par_281_rec_install(g_base);
 #endif
-            logf_("par: hook installed in core %s (%s; collision stage only on this build), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
-                  darkest ? "Darkest of Days" : "Arkham Asylum", enabled ? "ENABLED" : "dormant", n);
+            logf_("par: hook installed in core %s (%s), %s, %d threads total", is57 ? "2.8.1.57, 5,833,784 bytes" : "2.8.1.58, 5,827,112 bytes",
+                  darkest ? "Darkest of Days; the fluid pipeline hooks" : "Arkham Asylum; collision stage only on this build", enabled ? "ENABLED" : "dormant", n);
         }
         return;
     }

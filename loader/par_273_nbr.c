@@ -83,7 +83,7 @@ static unsigned char* make_copy(Slot* slot)
     for (int i = 0; i < 3; ++i)  { unsigned o = AT(R273(g_calls_memcpy[i])); *(int*)(c + o + 1) = (int)((g_base + NB_MEMCPY) - (c + o + 5)); }
     for (int i = 0; i < 6; ++i)  { unsigned o = AT(R273(g_alloc_loads[i])); c[o] = 0xB9; *(void**)(c + o + 1) = &g_fa; c[o + 5] = 0x90; }   // mov ecx, &g_fa
     unsigned char* s = c + size; unsigned o = AT(NB_START);
-    if (par_273_build() == PAR_273_57) {
+    if (par_273_fp()) {
         // 2.7.3.57 (frame pointer; bucket index at [ebp-28h]): start: test edx,-4 ; je exit (12 bytes) -> jmp stub ; stub = the same test and je, then
         // mov eax,[slot.start] ; mov [ebp-28h],eax ; jmp body.  End: mov edx,[ecx+8] ; sub edx,[ecx+4] (6 bytes) -> mov edx,[slot.end] ; sar edx,2 -> nop
         c[o] = 0xE9; *(int*)(c + o + 1) = (int)(s - (c + o + 5)); memset(c + o + 5, 0x90, 7);
@@ -387,7 +387,7 @@ static void bd_install(unsigned char* base, const char* dir)
     static const unsigned char s_hash[] = { 0x66, 0x69, 0xC0, 0xEF, 0x1E, 0x66, 0x6B, 0xD2, 0x65 };   // imul ax,ax,1EEFh ; imul dx,dx,65h
     // 2.7.3.57 (at 0x209DD9): mov edx,1EEFh ; imul dx,[esi+60h] ; mov ax,[esi+5Eh] ; imul ax,ax,65h - the same z*1EEFh + y*65h (+ x)
     static const unsigned char s_hash57[] = { 0xBA, 0xEF, 0x1E, 0x00, 0x00, 0x66, 0x0F, 0xAF, 0x56, 0x60, 0x66, 0x8B, 0x46, 0x5E, 0x66, 0x6B, 0xC0, 0x65 };
-    int hash_ok = par_273_build() == PAR_273_57 ? !memcmp(base + BD_FN + 0x29, s_hash57, sizeof(s_hash57)) : !memcmp(base + R273(0x2851C4), s_hash, sizeof(s_hash));
+    int hash_ok = par_273_fp() ? !memcmp(base + BD_FN + 0x29, s_hash57, sizeof(s_hash57)) : !memcmp(base + R273(0x2851C4), s_hash, sizeof(s_hash));
     int ok = call_to(base, BD_SITE, BD_FN) && call_to(base, R273(0x2851F4), R273(0x284C90)) && call_to(base, R273(0x2851FA), R273(0x284D50)) && call_to(base, R273(0x285207), R273(0x285020))
           && call_to(base, R273(0x285057), R273(0x284EF0)) && call_to(base, R273(0x285074), BD_COPY) && hash_ok
           && base[R273(0x28520F)] == 0xC2 && base[R273(0x28520F) + 1] == 0x0C && base[R273(0x263E2A)] == 0xC2 && base[R273(0x263E2A) + 1] == 0x04;
@@ -559,7 +559,7 @@ static void ro_install(unsigned char* base, const char* dir)
     static const unsigned char s_tab[] = { 0xBE, 0x00, 0x04, 0x00, 0x00 };                     // mov esi,400h
     // 2.7.3.57: the first table loop counts in [ebp-10h] (mov dword ptr [ebp-10h],400h), the lookup masks with mov ecx,3FFh ; and ax,cx
     static const unsigned char s_tab57[] = { 0xC7, 0x45, 0xF0, 0x00, 0x04, 0x00, 0x00 }, s_mask57[] = { 0xB9, 0xFF, 0x03, 0x00, 0x00, 0x66, 0x23, 0xC1 };
-    int tab_ok = par_273_build() == PAR_273_57
+    int tab_ok = par_273_fp()
         ? !memcmp(base + RO_FN + 0x0D, s_tab57, sizeof(s_tab57)) && !memcmp(base + RO_FN + 0x124, s_tab, 5) && !memcmp(base + RO_LOOKUP + 0x2D, s_mask57, sizeof(s_mask57))
         : !memcmp(base + R273(0x28499D), s_tab, 5) && !memcmp(base + R273(0x284ABC), s_tab, 5) && base[R273(0x2847CD)] == 0x66 && *(unsigned short*)(base + R273(0x2847CF)) == 0x3FF;   // and ax,3FFh
     int ok = call_to(base, RO_SITE, RO_FN) && call_to(base, R273(0x284A72), RO_LOOKUP) && call_to(base, R273(0x284B7A), RO_LOOKUP) && call_to(base, R273(0x284BCB), BD_COPY)
@@ -755,12 +755,15 @@ static void __fastcall nb_hook_inner(void* hash, void* edx, Out* out, void* part
 void par_273_nbr_install(unsigned char* base, const char* dir)
 {
     g_base = base;
-    int ok = call_to(base, NB_SITE, NB_FN);
+    // 2.8.1 (Darkest of Days): the search itself is par_281_nbr.c's (installed first; its call site points there). Here only the cell-hash build before
+    // it and the reorder after the dynamics, on this file's pool (no code copies are needed for those).
+    const int b281 = par_273_build() == PAR_273_281;
+    int ok = b281 || call_to(base, NB_SITE, NB_FN);
     for (int i = 0; ok && i < 13; ++i) ok = call_to(base, R273(g_calls_lookup[i]), NB_LOOKUP);
     for (int i = 0; ok && i < 3; ++i) ok = call_to(base, R273(g_calls_memcpy[i]), NB_MEMCPY);
     for (int i = 0; ok && i < 6; ++i) ok = base[R273(g_alloc_loads[i])] == 0x8B && base[R273(g_alloc_loads[i]) + 1] == 0x0D && *(unsigned*)(base + R273(g_alloc_loads[i]) + 2) == *(unsigned*)(base + R273(g_alloc_loads[0]) + 2);
     static const unsigned char s_start[] = { 0x89, 0x44, 0x24, 0x30, 0x0F, 0x84 }, s_end[] = { 0x8B, 0x51, 0x08, 0x2B, 0x51, 0x04, 0x83, 0xC0, 0x01, 0x89, 0x44, 0x24, 0x3C, 0x0F, 0xB7, 0xC0, 0xC1, 0xFA, 0x02, 0x3B, 0xC2, 0x0F, 0x85 };
-    if (par_273_build() == PAR_273_57) {   // the frame-pointer form of the same loop control: bucket index [ebp-28h], loop back to the body after push ebx/edi
+    if (par_273_fp()) {   // the frame-pointer form of the same loop control: bucket index [ebp-28h], loop back to the body after push ebx/edi
         static const unsigned char s_start57[] = { 0x89, 0x45, 0xD8, 0xF7, 0xC2, 0xFC, 0xFF, 0xFF, 0xFF, 0x0F, 0x84 },
             s_end57[] = { 0x8B, 0x45, 0xD8, 0x8B, 0x51, 0x08, 0x2B, 0x51, 0x04, 0x40, 0x89, 0x45, 0xD8, 0x0F, 0xB7, 0xC0, 0xC1, 0xFA, 0x02, 0x3B, 0xC2, 0x0F, 0x85 };
         ok = ok && !memcmp(base + NB_START - 3, s_start57, sizeof(s_start57)) && NB_START + 12 + *(int*)(base + NB_START + 8) == NB_EXIT
@@ -771,6 +774,11 @@ void par_273_nbr_install(unsigned char* base, const char* dir)
     ok = ok && !memcmp(base + NB_START, s_start, sizeof(s_start)) && NB_START + 10 + *(int*)(base + NB_START + 6) == NB_EXIT && !memcmp(base + NB_ENDCHK, s_end, sizeof(s_end))
             && base[NB_END - 3] == 0xC2 && base[NB_END - 2] == 0x0C && base[NB_END - 1] == 0x00;
     if (!ok) { logf_("par/nbr: code signature mismatch - neighbour search stays serial"); return; }
+    if (b281) {
+        g_ncopies = NB_MAXW;                                            // the pool's size limit; run_chunks only runs the copies for the search
+        bd_install(base, dir); ro_install(base, dir);
+        return;
+    }
     char p[MAX_PATH * 2]; snprintf(p, sizeof(p), "%spar_nbrcheck.txt", dir);
     g_check = GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES || GetEnvironmentVariableA("PXPAR_NBRCHECK", NULL, 0) > 0;
     g_break = GetEnvironmentVariableA("PXPAR_NBRBREAK", NULL, 0) > 0;
@@ -798,7 +806,7 @@ void par_273_nbr_install(unsigned char* base, const char* dir)
       unsigned dsite = R273(0x26408E), dfn = R273(0x286480);
       // the call in 0x264070 and the start of the dynamics: cmp byte [esp+0Ch],0 / push ebx / push esi / mov esi,[esp+0Ch] / mov ebx,ecx / jne +21
       static const unsigned char dsig[] = { 0x80, 0x7C, 0x24, 0x0C, 0x00, 0x53, 0x56, 0x8B, 0x74, 0x24, 0x0C, 0x8B, 0xD9, 0x75, 0x21 };
-      if (g_m3_npi && par_273_build() != PAR_273_57 && call_to(base, dsite, dfn) && !memcmp(base + dfn, dsig, sizeof(dsig)) && base[R273(0x2864A6)] == 0xE8
+      if (g_m3_npi && !par_273_fp() && call_to(base, dsite, dfn) && !memcmp(base + dfn, dsig, sizeof(dsig)) && base[R273(0x2864A6)] == 0xE8
           && call_to(base, R273(0x2864E5), R273(0x286360))) {
           g_dyn_orig = (dyn_fn)(base + dfn); unsigned char* ds = base + dsite;
           VirtualProtect(ds, 5, PAGE_EXECUTE_READWRITE, &old); *(int*)(ds + 1) = (int)((unsigned char*)dyn_hook - (ds + 5)); VirtualProtect(ds, 5, old, &old);
