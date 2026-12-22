@@ -74,9 +74,10 @@ namespace UnhobbleX
             new GameDef { Name = "Mirror's Edge (experimental)", SteamDir = "mirrors edge", Tail = "Binaries", Exe = "MirrorsEdge.exe", AppId = 17410, RuntimeVersion = "2.8.0",
                           Effects = "glass, debris and particle collision", Hint = "Options → PhysX: on" },
             // no longer sold on Steam; disc and Lutris set-ups are found through their launchers or "Add a game folder…". Its own PhysXLoader.dll is the
-            // 2.8.1.4 SDK's; the core comes from the PhysX System Software: 2.8.1.57 (9.19.0218) or 2.8.1.58 (9.23.1019), collision stage only (loader/par.c)
+            // 2.8.1.4 SDK's; the core comes from the PhysX System Software: 2.8.1.57 (9.19.0218) or 2.8.1.58 (9.23.1019) (loader/par.c, par_281_*.c, par_273*.c,
+            // par_zones.c)
             new GameDef { Name = "Darkest of Days", SteamDir = "Darkest of Days", Tail = "", Exe = "darkestofdays.exe", AppId = 37700, RuntimeVersion = "2.8.1",
-                          Effects = "smoke, dust and debris particles" },
+                          Effects = "APEX smoke, dust and debris", Hint = "Options → Video → APEX Effects: Medium or High" },
             // not on Steam (AppId 0): found through "Add a game folder…". The exe refuses to start without the launcher's -exec argument.
             new GameDef { Name = "Cryostasis Tech Demo", SteamDir = "", Tail = "", Exe = "cryostasis.exe", SystemLoader = true, RuntimeVersion = "2.7.3", Args = "-exec \"@g.benchmark 1\"", Bundled = @"PhysX\PhysX_8.11.18_SystemSoftware.exe",
                           Effects = "water and debris" },
@@ -179,6 +180,7 @@ namespace UnhobbleX
         // and Last Light's heavy benchmark stretch ran 2.61 -> 1.78 ms per 1k particles (docs/METRO_LAST_LIGHT_AUDIT.md); 16 added only noise
         public static int DefaultThreads(GameDef d)
         {
+            if (d.Exe == "darkestofdays.exe") return CpuTopology.DarkestOfDaysThreads(Environment.ProcessorCount, CpuTopology.PhysicalCores);
             bool twelve = d.Exe == "cryostasis.exe" || d.Exe == "MetroLL.exe" || d.Exe.Equals("metro2033.exe", StringComparison.OrdinalIgnoreCase);
             return twelve ? Math.Max(2, Math.Min(12, Environment.ProcessorCount)) : DefaultThreads();
         }
@@ -504,13 +506,14 @@ namespace UnhobbleX
         // PhysXEnhanced=True/False), both Metros (user.cfg, ph_advanced_physX) and Mafia II (the APEX PhysX option in its binary profile.dat, 0 = off; see
         // Mafia2Profile.cs; the Public Demo writes the same profile, and its schema has the same layout). The games write them on exit, so they are
         // changed only while the game is closed; the first change keeps a copy as <file>.unhobblex.bak.
-        static List<string> SettingFiles(GameDef d)
+        static List<string> SettingFiles(GameDef d, string dir)
         {
             var l = new List<string>();
             string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             try
             {
-                if (d.Exe == "Borderlands2.exe") l.Add(Path.Combine(docs, @"My Games\Borderlands 2\WillowGame\Config\WillowEngine.ini"));
+                if (d.Exe == "darkestofdays.exe") { if (!string.IsNullOrEmpty(dir)) l.Add(Path.Combine(dir, @"base\interface\user.cfg")); }   // UseApex 0 / 1 / 2 (APEX Effects off / Medium / High)
+                else if (d.Exe == "Borderlands2.exe") l.Add(Path.Combine(docs, @"My Games\Borderlands 2\WillowGame\Config\WillowEngine.ini"));
                 else if (d.Exe == "ShippingPC-BmGame.exe") l.Add(Path.Combine(docs, @"Square Enix\Batman Arkham Asylum GOTY\BmGame\Config\BmEngine.ini"));
                 else if (d.Exe == "BatmanAC.exe")       // the launcher's choice (UserEngine.ini, UTF-16) is applied over BmEngine.ini when the game starts: both must say on
                     foreach (var n in new[] { "UserEngine.ini", "BmEngine.ini" }) l.Add(Path.Combine(docs, @"WB Games\Batman Arkham City GOTY\BmGame\Config\" + n));
@@ -531,7 +534,7 @@ namespace UnhobbleX
         public static bool ReadsEffects(GameDef d)
         {
             return d.Exe == "Borderlands2.exe" || d.Exe == "ShippingPC-BmGame.exe" || d.Exe == "BatmanAC.exe" || d.Exe == "metro2033.exe" || d.Exe == "MetroLL.exe"
-                || d.Exe == "MirrorsEdge.exe" || Mafia2(d);
+                || d.Exe == "MirrorsEdge.exe" || d.Exe == "darkestofdays.exe" || Mafia2(d);
         }
         static bool Mafia2(GameDef d) { return d.AppId == 50130 || d.AppId == 50280; }
 
@@ -548,7 +551,7 @@ namespace UnhobbleX
 
         public static int PhysXEffects(GameInfo g)
         {
-            var d = g.Def; var files = SettingFiles(d);
+            var d = g.Def; var files = SettingFiles(d, g.Dir);
             if (Mafia2(d))
             {
                 string schema = Mafia2Schema(g.Dir);
@@ -561,7 +564,7 @@ namespace UnhobbleX
                 try
                 {
                     Encoding enc; string text = ReadText(f, out enc);
-                    int v = f.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) ? CfgValue(text, "ph_advanced_physX")
+                    int v = f.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) ? CfgValue(text, CfgKey(d))
                         : d.Exe == "MirrorsEdge.exe" ? IniBool(text, "SystemSettings", "PhysXEnhanced") : IniValue(text, IniSection(d), "PhysXLevel");
                     if (v == 0 || (v < 0 && f.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase))) return 0;    // a Metro config without the line: the game's default, off
                     if (v > 0) result = 1;
@@ -576,7 +579,7 @@ namespace UnhobbleX
             EnsureClosed(d);
             if (Mafia2(d))
             {
-                var profiles = SettingFiles(d); string schema = Mafia2Schema(g.Dir);
+                var profiles = SettingFiles(d, g.Dir); string schema = Mafia2Schema(g.Dir);
                 if (profiles.Count == 0) return;
                 if (schema == null) throw new FileNotFoundException(d.Name + ": edit\\tables\\gameparams.bin is missing, so its settings can't be changed here. In the game: " + d.Hint + ".");
                 if (Mafia2Profile.Read(profiles[0], schema, "ApexPhysx") > 0) return;
@@ -584,11 +587,11 @@ namespace UnhobbleX
                 Mafia2Profile.Set(profiles[0], schema, "ApexPhysx", 2);
                 return;
             }
-            foreach (var f in SettingFiles(d))
+            foreach (var f in SettingFiles(d, g.Dir))
             {
                 Encoding enc; string text = ReadText(f, out enc);
                 bool cfg = f.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase), me = d.Exe == "MirrorsEdge.exe";
-                string next = cfg ? CfgSet(text, "ph_advanced_physX", "1")
+                string next = cfg ? (CfgValue(text, CfgKey(d)) > 0 ? text : CfgSet(text, CfgKey(d), d.Exe == "darkestofdays.exe" ? "2" : "1"))
                     : me ? (IniBool(text, "SystemSettings", "PhysXEnhanced") > 0 ? text : IniSet(text, "SystemSettings", "PhysXEnhanced", "True", BoolPattern))
                     : IniValue(text, IniSection(d), "PhysXLevel") > 0 ? text : IniSet(text, IniSection(d), "PhysXLevel", "2");
                 if (next == text) continue;
@@ -648,6 +651,7 @@ namespace UnhobbleX
             string nl = text.Contains("\r\n") ? "\r\n" : "\n";
             return text.Substring(0, start) + nl + key + "=" + value + text.Substring(start);
         }
+        static string CfgKey(GameDef d) { return d.Exe == "darkestofdays.exe" ? "UseApex" : "ph_advanced_physX"; }   // Darkest of Days: base\interface\user.cfg; the Metros: user.cfg
         static int CfgValue(string text, string key)
         {
             var m = Regex.Match(text, @"(?m)^" + Regex.Escape(key) + @"[ \t]+(\d+)");
@@ -739,7 +743,7 @@ namespace UnhobbleX
                     string newer = len == CoreArkham58 && crc == CoreArkham58Crc ? "2.8.1.58 (current NVIDIA PhysX 9.23)" : len == Core281v57 && crc == Core281v57Crc ? "2.8.1.57 (PhysX 9.19.0218)" : null;
                     if (g.Def.Exe == "darkestofdays.exe")       // the loader hooks only these two builds in this game
                     {
-                        if (newer != null) { g.CoreOk = true; g.CoreText = "PhysX " + newer + " supported: particle collision threaded."; }
+                        if (newer != null) { g.CoreOk = true; g.CoreText = "PhysX " + newer + " supported: particle collision, neighbour search, SPH passes, cell-hash build and reorder threaded, unreachable collision tests skipped, exact helper speed-ups."; }
                         else g.CoreText = "This PhysX 2.8.1 core is a build UnhobbleX does not support in this game: no speed-up." + Found(core) + " Supported: 2.8.1.57 (PhysX 9.19.0218) and 2.8.1.58 (PhysX 9.23).";
                         return;
                     }

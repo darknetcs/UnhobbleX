@@ -871,5 +871,7 @@ int par_281_conv_install(unsigned char* base)
     } else logf_("par/281conv: code signature mismatch at core+0x%X - box lists left as they are", RVA_BOXL1);
     return 1;
 }
+// par_273_coll.c (Darkest of Days): 1 when the two box loops above are replaced, so that it leaves them alone and skips in the dispatcher's other loops
+int par_281_conv_boxes(void) { return g_xf != NULL; }
 #endif
 

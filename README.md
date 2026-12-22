@@ -25,7 +25,7 @@ This tool is a work in progress. So far I have been testing it on my Intel iGPU 
 
 UnhobbleX needs Windows, .NET Framework 4.x and Windows PowerShell. So far I've tested on Win10 and 11.
 
-**Just installed the game?** You may need to start it once so it writes its settings, close it, then press **Rescan Games**. If the panel can't read the effects setting, check it in the game. Borderlands 2 needs PhysX Effects on Medium or High, Metro needs Advanced PhysX on, Mafia II needs APEX PhysX on Medium or High, and the Arkham games need PhysX on Normal or High.
+**Just installed the game?** You may need to start it once so it writes its settings, close it, then press **Rescan Games**. If the panel can't read the effects setting, check it in the game. Borderlands 2 needs PhysX Effects on Medium or High, Metro needs Advanced PhysX on, Mafia II needs APEX PhysX on Medium or High, the Arkham games need PhysX on Normal or High, and Darkest of Days needs APEX Effects on Medium or High.
 
 **Borderlands 2's PhysX option greyed out?** The game locks it when PhysX runs on the CPU, on any graphics card. The panel should set it for you when you set the game up or press **Turn effects on**, with the game closed. By hand: in `Documents\My Games\Borderlands 2\WillowGame\Config\WillowEngine.ini`, set `PhysXLevel=2` (High; 1 is Medium). On an NVIDIA card you can also switch the PhysX processor to the GPU for a moment, change the option in the game, then switch back to CPU.
 
@@ -84,7 +84,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |
 | Mirror's Edge | Mostly works, though some frame spikes still. |
 | Cryostasis Tech Demo | Particle/fluid collision and SPH on supported PhysX 2.7.3 builds. |
-| Darkest of Days | Particle collision, fluid neighbour search and the fluid hash on the system's PhysX 2.8.1.57 / 2.8.1.58 (NVIDIA's PhysX System Software). Set up from the Linux panel; tested on Windows with the core copied in by hand (the game's own installer only brings AGEIA's 2.8.1.28, which isn't supported). |
+| Darkest of Days | APEX particle collision, neighbour search, SPH passes and the fluid hash on the system's PhysX 2.8.1.57 / 2.8.1.58 (NVIDIA's PhysX System Software), with exact skips of collision tests that can't reach. The game's own installer only brings AGEIA's 2.8.1.28, which isn't supported. OpenGL game: the frame counter works, the in-game overlay doesn't. |
 
 For games that use the system-wide PhysX (Metro 2033, Mafia II, Arkham Asylum, Cryostasis), setup unpacks a private copy from the PhysX installer that came with the game, so everyone runs the same build. It doesn't install anything system-wide. Running on a PC that has never had PhysX installed hasn't been fully tested much yet.
 

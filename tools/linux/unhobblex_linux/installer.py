@@ -84,9 +84,9 @@ DEFS = [
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
             effects="glass, debris and particle collision", hint="Options → PhysX: on"),
     # Sold on Steam (no longer) and on disc, Lutris or GOG-style set-ups run it from its own folder: its PhysXLoader.dll is the 2.8.1.4 SDK's, the core
-    # comes from the PhysX System Software (2.8.1.57 from 9.19.0218, 2.8.1.58 from 9.23.1019; collision stage only, loader/par.c).
+    # comes from the PhysX System Software (2.8.1.57 from 9.19.0218, 2.8.1.58 from 9.23.1019; loader/par.c, par_281_*.c, par_273*.c, par_zones.c).
     GameDef("Darkest of Days", "Darkest of Days", "", "darkestofdays.exe", 37700, runtime="2.8.1",
-            effects="smoke, dust and debris particles"),
+            effects="APEX smoke, dust and debris", hint="Options → Video → APEX Effects: Medium or High"),
     GameDef("Cryostasis Tech Demo", "", "", "cryostasis.exe", 0, system_loader=True, runtime="2.7.3", bundled="PhysX/PhysX_8.11.18_SystemSoftware.exe",
             effects="water and debris"),
     # The full game (tested: the 505 Games / 1C retail disc, cryostasis.exe 3,051,520 bytes, CRC 6052A64F) has the demo's exe name and the same 2.7.3
@@ -194,9 +194,14 @@ def our_loader():
 
 
 def default_threads(d):
-    """12 threads for Metro and Cryostasis on any CPU that has them (measured best there), else the CPU default."""
+    """12 threads for Metro and Cryostasis on any CPU that has them (measured best there); Darkest of Days one per physical core up to 8, then 1.5
+    per core (Cores.cs DarkestOfDaysThreads, measured on a 16-core Ryzen); else the CPU default."""
     if d.exe.lower() in ("cryostasis.exe", "metroll.exe", "metro2033.exe"):
         return max(2, min(12, steam.logical_processors()))
+    if d.exe.lower() == "darkestofdays.exe":
+        logical = steam.logical_processors()
+        cores = steam.physical_cores() or max(1, logical // 2)
+        return max(2, min(logical, cores if cores <= 8 else cores * 3 // 2))
     return steam.default_thread_count()
 
 
@@ -513,19 +518,27 @@ def save_startup(g, enabled, threads):
 
 # ---------------------------------------------------------------- the game's own PhysX effects setting
 # Borderlands 2, both Arkhams and Alice (UE3 ini, PhysXLevel 0 = off), Mirror's Edge (TdEngine.ini PhysXEnhanced=True/False), both Metros (user.cfg,
-# ph_advanced_physX) and Mafia II (APEX PhysX in its binary profile.dat).  All inside the game's prefix; the games write them on exit, so they
-# are changed only while the game is closed, and the first change keeps a copy as <file>.unhobblex.bak.
+# ph_advanced_physX), Mafia II (APEX PhysX in its binary profile.dat) and Darkest of Days (base/interface/user.cfg in the game folder, UseApex 0 / 1 / 2 =
+# APEX Effects off / Medium / High).  All but the last inside the game's prefix; the games write them on exit, so they are changed only while the
+# game is closed, and the first change keeps a copy as <file>.unhobblex.bak.
 def _mafia2(d):
     return d.app_id in (50130, 50280)
 
 
 def reads_effects(d):
     return d.exe in ("Borderlands2.exe", "BorderlandsPreSequel.exe", "ShippingPC-BmGame.exe", "BatmanAC.exe", "metro2033.exe", "MetroLL.exe", "MirrorsEdge.exe",
-                     "AliceMadnessReturns.exe") or _mafia2(d)
+                     "AliceMadnessReturns.exe", "darkestofdays.exe") or _mafia2(d)
+
+
+def _cfg_key(d):
+    return "UseApex" if d.exe == "darkestofdays.exe" else "ph_advanced_physX"
 
 
 def _setting_files(g):
     out, d = [], g.d
+    if d.exe == "darkestofdays.exe":
+        f = ci_join(g.dir, "base/interface/user.cfg") if g.dir else None
+        return [f] if f and os.path.isfile(f) else []
     if g.prefix is None:
         return out
     docs, local = g.prefix.documents, g.prefix.local_appdata
@@ -655,7 +668,7 @@ def physx_effects(g):
         try:
             text, _ = _read_text(f)
             cfg = f.lower().endswith(".cfg")
-            v = _cfg_value(text, "ph_advanced_physX") if cfg else \
+            v = _cfg_value(text, _cfg_key(d)) if cfg else \
                 _ini_bool(text, "SystemSettings", "PhysXEnhanced") if d.exe == "MirrorsEdge.exe" else _ini_value(text, _ini_section(d), "PhysXLevel")
             if v == 0 or (v < 0 and cfg):
                 return 0
@@ -669,7 +682,7 @@ def physx_effects(g):
 def turn_on_physx_effects(g):
     d = g.d
     ensure_closed(d)
-    if g.prefix is None:
+    if g.prefix is None and d.exe != "darkestofdays.exe":
         raise RuntimeError("%s has no Wine prefix yet. Start it once so it writes its settings, close it, then try again. In the game: %s." % (d.name, d.hint))
     if _mafia2(d):
         profiles, schema = _setting_files(g), _mafia2_schema(g.dir)
@@ -687,7 +700,8 @@ def turn_on_physx_effects(g):
         text, enc = _read_text(f)
         cfg, me = f.lower().endswith(".cfg"), d.exe == "MirrorsEdge.exe"
         if cfg:
-            nxt = _cfg_set(text, "ph_advanced_physX", "1")
+            key = _cfg_key(d)
+            nxt = text if _cfg_value(text, key) > 0 else _cfg_set(text, key, "2" if d.exe == "darkestofdays.exe" else "1")
         elif me:
             nxt = text if _ini_bool(text, "SystemSettings", "PhysXEnhanced") > 0 else _ini_set(text, "SystemSettings", "PhysXEnhanced", "True", BOOL_PATTERN)
         else:
@@ -820,7 +834,8 @@ def _check_core(g):
             new = {(CORE_ARKHAM58, CORE_ARKHAM58_CRC): "2.8.1.58 (current NVIDIA PhysX 9.23)", (CORE_281_57, CORE_281_57_CRC): "2.8.1.57 (PhysX 9.19.0218)"}.get((size, crc))
             if d.exe == "darkestofdays.exe":
                 if new:
-                    g.core_ok, g.core_text = True, "PhysX %s supported: particle collision threaded." % new
+                    g.core_ok, g.core_text = True, ("PhysX %s supported: particle collision, neighbour search, SPH passes, cell-hash build and reorder threaded, "
+                                                    "unreachable collision tests skipped, exact helper speed-ups." % new)
                 else:
                     g.core_text = ("This PhysX 2.8.1 core is a build UnhobbleX does not support in this game: no speed-up." + _found(core) +
                                    " Supported: 2.8.1.57 (PhysX 9.19.0218) and 2.8.1.58 (PhysX 9.23).")
