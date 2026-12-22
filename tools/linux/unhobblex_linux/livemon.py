@@ -35,7 +35,7 @@ GAME_NONE, GAME_METRO, GAME_BL2, GAME_ARKHAM, GAME_MIRRORS, GAME_CRYO, GAME_MAFI
 FLAG_PAR, FLAG_SMALL, FLAG_OFF = 1, 2, 3
 OFF, EXACT, ENHANCED, PROMAX, GPU = range(5)          # Modes.cs PhysMode
 STATUS_ABSENT, STATUS_READY, STATUS_ACTIVE, STATUS_FAILED = range(4)
-OVL_SUPPORTED, OVL_WAITING, OVL_ACTIVE, OVL_NO_DXGI, OVL_NO_FPS, OVL_FAILED, OVL_NO_HOOK = 0x100, 0, 1, 2, 3, 4, 5
+OVL_SUPPORTED, OVL_WAITING, OVL_ACTIVE, OVL_NO_DXGI, OVL_NO_FPS, OVL_FAILED, OVL_NO_HOOK, OVL_NO_API = 0x100, 0, 1, 2, 3, 4, 5, 6
 
 GAME_NAMES = {"borderlands2.exe": "Borderlands 2", "borderlandspresequel.exe": "Borderlands: The Pre-Sequel", "metro2033.exe": "Metro 2033", "metroll.exe": "Metro: Last Light",
               "shippingpc-bmgame.exe": "Batman: Arkham Asylum", "batmanac.exe": "Batman: Arkham City", "mafia2.exe": "Mafia II",

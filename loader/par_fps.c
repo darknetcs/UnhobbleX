@@ -206,7 +206,8 @@ static int in_module(const char* mod, void* p)
 
 // Length of one prologue instruction that can run from any address (no relative jumps or calls; 32-bit x86 has no instruction-relative data
 // addresses), or 0 for anything else.  Enough for the frame setup GCC emits, e.g. DXVK's d3d9 Present: 55 89 E5 83 EC 18 (push ebp; mov ebp,esp;
-// sub esp,18h) and its DXGI Present: 55 89 E5 8B 45 08 (push ebp; mov ebp,esp; mov eax,[ebp+8]).
+// sub esp,18h) and its DXGI Present: 55 89 E5 8B 45 08 (push ebp; mov ebp,esp; mov eax,[ebp+8]).  Also the stack realignment Wine's own exports start
+// with, e.g. gdi32's SwapBuffers: 8D 4C 24 04 83 E4 F0 (lea ecx,[esp+4]; and esp,-16).
 static int plain_insn_len(const unsigned char* p)
 {
     if (p[0] >= 0x50 && p[0] <= 0x57) return 1;                                         // push reg
@@ -218,6 +219,8 @@ static int plain_insn_len(const unsigned char* p)
         if (mod == 0) return (p[1] & 7) == 5 ? 6 : 2;                                   // [disp32] / [base]
     }
     if (p[0] == 0x83 && p[1] == 0xEC) return 3;                                         // sub esp, imm8
+    if (p[0] == 0x83 && p[1] == 0xE4) return 3;                                         // and esp, imm8
+    if (p[0] == 0x8D && (p[1] & 0xC7) == 0x44 && p[2] == 0x24) return 4;                // lea reg,[esp+disp8]
     if (p[0] == 0x81 && p[1] == 0xEC) return 6;                                         // sub esp, imm32
     return 0;
 }

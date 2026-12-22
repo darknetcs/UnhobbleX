@@ -16,7 +16,8 @@ MODE_RGB = {lm.OFF: (0.78, 0.27, 0.24), lm.EXACT: (0.18, 0.63, 0.35), lm.ENHANCE
 STEP_RGB = {lm.FLAG_PAR: MODE_RGB[lm.EXACT], lm.FLAG_OFF: MODE_RGB[lm.OFF], lm.FLAG_SMALL: (0.55, 0.57, 0.61)}
 WINDOWS = [("10 s", 10), ("30 s", 30), ("1 min", 60), ("5 min", 300)]
 OVERLAY_NOTE = {lm.OVL_NO_DXGI: "this game's back buffer can't take the overlay", lm.OVL_NO_FPS: "par_nofps.txt switches it off",
-                lm.OVL_FAILED: "it stopped after an error (see physx_loader.log)", lm.OVL_NO_HOOK: "the frame hook could not be installed"}
+                lm.OVL_FAILED: "it stopped after an error (see physx_loader.log)", lm.OVL_NO_HOOK: "the frame hook could not be installed",
+                lm.OVL_NO_API: "this game renders with OpenGL, and the overlay draws with Direct3D only"}
 
 
 def _label(text="", *classes, xalign=0.0, wrap=True):
@@ -249,7 +250,7 @@ class MonitorPage(Gtk.Box):
             proc = b.u("physx_processor")
             where = "" if not proc & 0x100 else ("  ·  PhysX on the graphics card" if (proc & 3) == 1 else "  ·  PhysX on the CPU")
             fst = b.u("fps_state")
-            src = "  ·  frames via Direct3D 9" if fst & 1 else "  ·  frames via DXGI" if fst & 2 else ""
+            src = "  ·  frames via Direct3D 9" if fst & 1 else "  ·  frames via DXGI" if fst & 2 else "  ·  frames via OpenGL" if fst & 256 else ""
             self.title.set_label(b.name)
             self.subtitle.set_label(("Connected" if b.u("hook_ok") else "PhysX core not recognised (see physx_loader.log)")
                                     + "  ·  process %d%s%s" % (b.pid, where, src))
