@@ -571,6 +571,7 @@ static const EB* run_bounds(const ShList* L)
     return u->eb;
 }
 static __declspec(thread) const unsigned char* t_expect;   // where the loop must come back after a jump within the list (checked: g_jump_bad must stay 0)
+static __declspec(thread) unsigned t_reports;              // these loops have no slow path that reports: every 16384th call looks at the clock
 volatile LONG g_jump_bad;
 static __forceinline void fast_xform281(void* ctx, void* buf, unsigned char* state, const unsigned char* elem, unsigned char* frame, unsigned off, int list)
 {
@@ -578,6 +579,7 @@ static __forceinline void fast_xform281(void* ctx, void* buf, unsigned char* sta
     const ShList* L = *(const ShList**)(frame + off);
     if (t_expect) { if (elem != t_expect && elem > L->data && elem < L->data + (size_t)SH_ELEM * L->count) _InterlockedIncrement(&g_jump_bad); t_expect = NULL; }
     Stat* st = f->st; if (!st) st = f->st = my_stat();
+    if ((++t_reports & 0x3FFF) == 0) maybe_report();                       // the 30 s report, with the element-jump check
     float r, lo[3], hi[3]; const EB* eb;
     if (!radius_ok(ctx, &r) || !(eb = run_bounds(L))) { st->sh++; st->sl[list]++; g_xform(ctx, NULL, buf, state, (void*)elem); return; }
     unsigned idx = (unsigned)(elem - L->data) / SH_ELEM, k = idx, n = L->count;
