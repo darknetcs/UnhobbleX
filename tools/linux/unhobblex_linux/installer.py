@@ -104,6 +104,7 @@ CORE_BL2, CORE_283_NEW, CORE_283_OLD, CORE_BL2_CRC = 4318208, 4788776, 3032416, 
 CORE_283_GOG, CORE_283_GOG_CRC = 4793792, 0xE75ADD6C
 CORE_LAST_LIGHT, CORE_LAST_LIGHT_CRC = 3421504, 0x31808860
 CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC = 3569000, 0x0048B81F
+CITY_EXE_STEAM, CITY_EXE_STEAM_CRC = 21135688, 0xA559ADA8   # the BatmanAC.exe the loader's UnhobbleX+ cloth budget accepts (par_cloth.c)
 CORE_BUREAU, CORE_BUREAU_CRC = 4029440, 0xDD52B838
 CORE_TPS, CORE_TPS_CRC = 4029440, 0x721E6935                # the Pre-Sequel's 2.8.4.6: The Bureau's file size, another build
 CORE_ALICE, CORE_ALICE_CRC = 3567104, 0xC5BC4653
@@ -761,7 +762,11 @@ def _check_core(g):
                     g.core_ok, g.core_text = True, "Verified PhysX build: particle collision and cloth threading. UnhobbleX collision caching and UnhobbleX+ settled-particle sleep are available."
             elif d.exe == "BatmanAC.exe":
                 if _sized(local, CORE_ARKHAM_CITY, CORE_ARKHAM_CITY_CRC):
-                    g.core_ok, g.core_text = True, "Verified PhysX build: particle collision, SPH and cloth threading. UnhobbleX+ offers an experimental smoke and cloth preview."
+                    exe = os.path.join(d.exe_dir(g.dir), d.exe)
+                    plus = os.path.isfile(exe) and _sized(exe, CITY_EXE_STEAM, CITY_EXE_STEAM_CRC)
+                    g.core_ok, g.core_text = True, "Verified PhysX build: particle collision, SPH and cloth threading. " + (
+                        "UnhobbleX+ offers an experimental smoke and cloth preview." if plus else
+                        "UnhobbleX+ is not offered: its cloth preview is checked on the Steam BatmanAC.exe only, and this one is a different build.")
                 else:
                     g.core_text = "Unrecognized PhysXCore.dll build. UnhobbleX will leave this game untouched." + _found(local)
             elif d.exe == "BorderlandsPreSequel.exe":

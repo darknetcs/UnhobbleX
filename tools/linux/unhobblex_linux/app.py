@@ -117,9 +117,14 @@ def cli(args):
             if not live:
                 raise RuntimeError("No running game with UnhobbleX's live block.")
             path, (pid, exe) = max(live.items(), key=lambda kv: kv[1][0])
+            value = int(args[2])
+            ranges = {"threads": (1, 32), "overlay_mode": (0, 2)}   # the loader runs at most 31 helpers + the calling thread
+            lo, hi = ranges.get(args[1], (0, 1))                   # the others are switches: 0 or 1
+            if not lo <= value <= hi:
+                raise ValueError("%s takes %d to %d" % (args[1], lo, hi))
             b = lm.Block(path, pid, exe)
-            b.set(args[1], int(args[2]))
-            print("%s: %s = %d (reads back %d)" % (b.name, args[1], int(args[2]), b.u(args[1])))
+            b.set(args[1], value)
+            print("%s: %s = %d (reads back %d)" % (b.name, args[1], value, b.u(args[1])))
             b.close()
         elif op == "--live":
             _live(float(args[1]) if len(args) > 1 else 0)
