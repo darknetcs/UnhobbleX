@@ -219,6 +219,20 @@ class Discovery(unittest.TestCase):
         self.assertEqual(found[0].store, "EA app")
         self.assertEqual(found[0].prefix.root, pfx)
 
+    def test_alice_steam_layout(self):
+        # Steam installs Alice straight into Binaries/Win32 (the EA app under Game/Alice2/); both load the loader in PhysXLocal/
+        game, _ = self.steam_game("Alice Madness Returns", 19680)
+        win32 = os.path.join(game, "Binaries", "Win32")
+        touch(os.path.join(win32, "AliceMadnessReturns.exe"))
+        touch(os.path.join(win32, "PhysXLocal", "PhysXLoader.dll"))
+        found = self.copies("Alice: Madness Returns")
+        self.assertEqual([g.dir for g in found], [os.path.join(win32, "PhysXLocal")])
+        self.assertEqual(found[0].store, "Steam")
+        self.assertEqual(ins._root_of(found[0].d, found[0].dir), game)
+        g = ins.identify(win32)
+        self.assertIsNotNone(g)
+        self.assertEqual(g.dir, os.path.join(win32, "PhysXLocal"))
+
     def test_picked_folder_gets_launcher_prefix(self):
         gog = self.h("Games", "Metro2033", "Metro 2033")
         touch(os.path.join(gog, "metro2033.exe"))

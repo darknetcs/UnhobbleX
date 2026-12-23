@@ -26,7 +26,7 @@ MISSING, ORIGINAL, CURRENT, OUTDATED = "missing", "original", "current", "outdat
 
 class GameDef:
     def __init__(self, name, steam_dir, tail, exe, app_id=0, local_core=False, system_loader=False, runtime="2.8.3", cloth=False,
-                 bundled=None, effects="", effects_partial=None, hint=None, download=None, aside=(), dxvk=None, below=False):
+                 bundled=None, effects="", effects_partial=None, hint=None, download=None, aside=(), dxvk=None, below=False, steam_tail=None):
         self.name, self.steam_dir, self.tail, self.exe, self.app_id = name, steam_dir, tail, exe, app_id
         self.local_core = local_core            # the game ships its own PhysXCore.dll next to the loader (else: the runtime installed in its prefix)
         self.system_loader = system_loader      # the original install may have no local loader DLL
@@ -36,6 +36,10 @@ class GameDef:
         self.aside = aside                      # files of the game that setup renames to <name>.orig, so the pinned PhysX is used
         self.dxvk = dxvk                        # (option, value) the game needs in dxvk.conf next to its exe
         self.below = below                      # the loader's folder is one below the one with the exe and the other PhysX DLLs
+        self.steam_tail = steam_tail            # the Steam copy's tail when its layout differs from the other stores'
+
+    def tails(self):
+        return [t for t in (self.tail, self.steam_tail) if t is not None]
 
     def exe_dir(self, directory):
         return os.path.dirname(directory.rstrip("/")) if self.below else directory
@@ -78,9 +82,9 @@ DEFS = [
     GameDef("The Bureau: XCOM Declassified", "The Bureau", "Binaries/Win32", "TheBureau.exe", 65930, local_core=True,
             effects="particle and liquid effects", hint="Advanced graphics options → PhysX Particles: on"),
     GameDef("Alice: Madness Returns", "Alice Madness Returns", "Game/Alice2/Binaries/Win32/PhysXLocal", "AliceMadnessReturns.exe", 19680, local_core=True,
-            below=True, effects="ink and shards"),
-    # The Steam version has no PhysXLoader.dll in Binaries (only Binaries/PhysXLocal/): the exe takes the system's, from the PhysX System Software Steam
-    # installs at the first start, so UnhobbleX adds its loader to Binaries (the game folder comes first in the DLL search) and Remove deletes it again.
+            below=True, effects="ink and shards", steam_tail="Binaries/Win32/PhysXLocal"),
+    # Both copies load the PhysXLoader.dll in PhysXLocal/, which takes PhysXCore.dll from the folder above: the EA app installs under Game/Alice2/,
+    # Steam straight into Binaries/Win32/ (same core, 3,567,104 bytes; checked on both).
     GameDef("Mirror's Edge (experimental)", "mirrors edge", "Binaries", "MirrorsEdge.exe", 17410, system_loader=True, runtime="2.8.0",
             effects="glass, debris and particle collision", hint="Options → PhysX: on"),
     # Sold on Steam (no longer) and on disc, Lutris or GOG-style set-ups run it from its own folder: its PhysXLoader.dll is the 2.8.1.4 SDK's, the core
@@ -218,8 +222,11 @@ def ensure_closed(d):
 # ---------------------------------------------------------------- where the games are
 def _root_of(d, directory):
     root = directory.rstrip("/")
-    if d.tail:
-        for _ in d.tail.split("/"):
+    tail = d.tail
+    if d.steam_tail and root.lower().endswith("/" + d.steam_tail.lower()) and not root.lower().endswith("/" + d.tail.lower()):
+        tail = d.steam_tail
+    if tail:
+        for _ in tail.split("/"):
             root = os.path.dirname(root)
     return root or directory
 
@@ -298,7 +305,7 @@ def _is_game_dir(d, directory):
 
 
 def _candidates(d, folder):
-    out = [folder, ci_join(folder, d.tail)] if d.tail else [folder]
+    out = [folder] + [ci_join(folder, t) for t in d.tails() if t]
     return out + [ci_join(folder, os.path.basename(d.tail))] if d.below else out      # also the exe's own folder
 
 
@@ -359,9 +366,10 @@ def find_games():
                 found.append(_located(d, c, libs, prefix, store))
         if d.app_id:
             for lib in libs:
-                c = ci_join(lib, "steamapps/common", d.steam_dir, d.tail).rstrip("/")
-                if _is_game_dir(d, c):
-                    add(c)
+                for t in d.tails():
+                    c = ci_join(lib, "steamapps/common", d.steam_dir, t).rstrip("/")
+                    if _is_game_dir(d, c):
+                        add(c)
         for folder in custom:
             for c in _candidates(d, folder):
                 if _is_game_dir(d, c):
