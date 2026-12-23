@@ -64,6 +64,7 @@ The games run under Proton as usual and load the same Windows PhysX loader. The 
 | The Bureau: XCOM Declassified | Works (Direct3D 10). With a 120 fps limit: 11-13 fps in Original PhysX against 115-120 in UnhobbleX at the green reactor, 15-17 against about 120 at the chasm with the hypercube. |
 | Borderlands: The Pre-Sequel (Windows build, Proton) | Works (Direct3D 9). Everything at max, shooting barrels: up to about 250 fps in Original PhysX against up to about 800 in UnhobbleX (peaks read from the overlay, one scene). |
 | Alice: Madness Returns (EA app, Lutris) | Works (Direct3D 9). With the game's 31 fps limit raised to 62: about 17-25 fps in Original PhysX in a heavy ink fight; after switching to UnhobbleX there it climbed to 54 within 19 seconds, and most of the session ran at about 60. Loader copied in by hand. |
+| Alice: Madness Returns (Steam, with MadnessPatch) | Works (Direct3D 9). PhysX High, GE-Proton 11-19, MadnessPatch's 120 fps limit: about 70 fps on average over about 10 minutes, including a heavy Pepper Grinder fight, with no freezes. Loader copied in by hand (the same files the Linux panel installs, which now finds Steam copies too). |
 | Darkest of Days (Lutris) | Works (OpenGL, so no overlay). Built-in benchmark: about 2.5 fps in Original PhysX against about 32 in UnhobbleX on average, final score 41; the first mission's opening about 49 fps. |
 
 ## Supported games
@@ -79,7 +80,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Batman: Arkham City GOTY (Steam) | Particle/fluid collision, SPH, and cloth. UnhobbleX+ simplifies dense smoke and lowers cloth update rate (experimental). |
 | The Bureau: XCOM Declassified (Steam) | Particle/fluid collision, SPH, and APEX particle effects. Set up from the Linux panel; not tested on Windows yet. |
 | Borderlands: The Pre-Sequel (Steam) | Particle/fluid collision and SPH. The Windows build only, under Proton on Linux (Steam installs the native Linux build unless a Proton version is chosen). On Windows (Ryzen 9 5950X, Radeon RX 7900 XTX, 2560×1440, PhysX Ultra), the heaviest fights ran at 40-74 fps in Original PhysX against 102-165 in UnhobbleX (same area, not the same moment). |
-| Alice: Madness Returns (EA app) | Particle/fluid collision and SPH (the ink and the shards), not the cloth. Set up from the Linux panel; the game is not tested on Windows yet, and the Steam version not at all. |
+| Alice: Madness Returns (EA app, Steam) | Particle/fluid collision and SPH (the ink and the shards), not the cloth. Set up from the Linux panel. Tested on Linux (EA app and Steam) and on Windows 10 (Steam, by hand), all with the same PhysX core. |
 | Mafia II Classic (Steam) | Particles and cloth on the bundled 2010 PhysX build. |
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |
 | Mirror's Edge | Mostly works, though some frame spikes still. |
