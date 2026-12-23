@@ -37,6 +37,7 @@ extern int  par_281_conv_install(unsigned char* base);
 extern int  par_281_nbr_install(unsigned char* base, const char* dir);
 extern void par_wine_math_install(const char* dir);
 extern void par_281_conv_report(void);
+extern void par_aa_pairs_install(unsigned char* base, const char* dir); extern void par_aa_pairs_report(void);   // par_aa_pairs.c
 #ifdef PAR_281_REC
 extern void par_281_rec_install(unsigned char* base); extern void par_281_rec_flush(void);   // diagnostic build only (par_281_rec.c)
 #endif
@@ -917,6 +918,7 @@ void par_report(void)
     par_bl2_report();
     par_280_report();
     par_281_conv_report();
+    par_aa_pairs_report();
 #ifdef PAR_281_REC
     par_281_rec_flush();
 #endif
@@ -1163,6 +1165,7 @@ void par_install(HMODULE core, const char* dir)
             g_threads = n; par_ctl_set_game(cv->is281 ? PC_GAME_ARKHAM : PC_GAME_MIRRORS);
             if (cv->is280) par_me_install();
             if (cv->is281) par_cloth_install(g_base, variant, g_stats);
+            if (cv->is281 == 2) par_aa_pairs_install(g_base, g_ctl->dir);   // the debris pair search on a hash, exact (par_aa_pairs.c)
             logf_("par: hook installed in core %s, %s, %d threads total", cv->name, enabled ? "ENABLED" : "dormant", n);
         }
         return;
