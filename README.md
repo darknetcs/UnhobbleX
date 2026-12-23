@@ -94,6 +94,10 @@ The UnhobbleX mode (called Exact internally) tries to give the same physics resu
 
 The Batman games are still a bit WIP—most effects work well, though there are still some frame spikes that need more investigation. Also in Arkham Asylum, UnhobbleX intentionally wakes cloths that the game leaves frozen in mid-air on CPU PhysX (looks like a bug in the original implementation). An empty `par_noclothwake.txt` next to the loader turns that off.
 
+Arkham Asylum also has an opt-in "fast debris" mode for the second Scarecrow nightmare, where a collapsing building and the debris pile at its end load one CPU core heavily. An empty `par_aafast.txt` next to the loader turns it on: the debris contact checks and force reports then run on several threads. Unlike the rest of UnhobbleX this mode is **not bit-exact**. The physics stay the same, but some contacts can differ in the last bits, so the debris can land a little differently than in the original. On an AMD 5800X3D (8 cores) under Proton, the building tear-down went from 32-48 to 60-62 fps, and the debris compression at the end from about 13 to 16-28 fps. It is off by default.
+
+Under Proton, PhysX's built-in profiler in Arkham Asylum asks the wineserver about the current thread on every profiler event, even when no profiler is listening (about 3 ms per frame). UnhobbleX skips that work while no profiler is registered; nothing in the simulation changes. An empty `par_noprofev.txt` next to the loader turns that off.
+
 ## Modes and controls
 
 <p align="center"><img src="assets/readme/panel.webp" width="100%" alt="The UnhobbleX control panel. Live monitor: Metro: Last Light in UnhobbleX mode at about 200 fps, dropping to about 15 fps while switched to Original PhysX, with every CPU core busy and the physics step time. Games / install: eight supported games, each ready with Play and Details buttons. Test scenes: a list of Borderlands 2 scenes with a launch button. Mini-game: a physics arena with its menu for choosing single-threaded or multithreaded physics."></p>
