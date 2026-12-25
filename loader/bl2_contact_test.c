@@ -1,4 +1,4 @@
-// bl2_contact_test.c - compares par_bl2_contact.c with the original code of the PhysXCore.dll of The Bureau, Borderlands 2 or Arkham City, bit for bit, and times both.
+// bl2_contact_test.c - compares par_bl2_contact.c with the original code of the PhysXCore.dll of The Bureau, Borderlands 2, Arkham City or Alice: Madness Returns, bit for bit, and times both.
 // Not part of the loader.  Build (Linux, as build.sh): clang-cl ... bl2_contact_test.c ; run: bl2_contact_test.exe <PhysXCore.dll> [seconds] [sse] [seed]
 // With "loader" instead of "sse", PhysXLoader.dll, PhysXCore.dll (with cudart32_41_22.dll) and a physx_par.txt saying 12 beside the test are used: the finished loader installs its hooks as in the game.
 #include <stdio.h>
@@ -93,8 +93,8 @@ int main(int argc, char** argv)
     HMODULE m = argc > 1 ? LoadLibraryExA(argv[1], NULL, DONT_RESOLVE_DLL_REFERENCES) : NULL; if (!m) { printf("cannot load the DLL\n"); return 2; }
     HMODULE o = NULL; { char tmp[MAX_PATH]; strcpy(tmp, "orig_core.dll"); CopyFileA(argv[1], tmp, FALSE); o = LoadLibraryExA(tmp, NULL, DONT_RESOLVE_DLL_REFERENCES); }       // a second copy that stays unpatched
     if (!o || o == m) { printf("no second copy\n"); return 2; }
-    for (int i = 0; i < 3; ++i) { const ContactBuild* b = &g_contact[i]; const unsigned char* q = (unsigned char*)o + b->site; if (q[0] == 0xE8 && *(int*)(q + 1) == (int)(b->contact - b->site - 5)) { g_b = b; g_alloc = i == 0 ? 0x2C4D34 : i == 1 ? 0x2CA0BC : 0x35DD04; } }
-    if (!g_b) { printf("unknown core\n"); return 2; } printf("core %d\n", g_b->game); city = g_b->game == PC_GAME_ARKHAM_CITY;
+    for (int i = 0; i < 4; ++i) { const ContactBuild* b = &g_contact[i]; const unsigned char* q = (unsigned char*)o + b->site; if (q[0] == 0xE8 && *(int*)(q + 1) == (int)(b->contact - b->site - 5)) { g_b = b; g_alloc = i == 0 ? 0x2C4D34 : i == 1 ? 0x2CA0BC : i == 2 ? 0x35DD04 : 0x35E7C4; } }
+    if (!g_b) { printf("unknown core\n"); return 2; } printf("core %d\n", g_b->game); city = g_b->game == PC_GAME_ARKHAM_CITY || g_b->game == PC_GAME_ALICE;
     double secs = argc > 2 ? atof(argv[2]) : 20; if (argc > 4) g_seed = atoi(argv[4]) | 1;
     g_ctl->enabled = 1; g_ctl->threads = 12; g_ctl->log_stats = 1;
     void* fresh = NULL;

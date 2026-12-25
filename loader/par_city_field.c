@@ -103,20 +103,22 @@ void par_city_field_report(void)
 {
     if (g_on && g_asked) logf_("par/city: force fields: %ld k particles in groups of %d, %ld k of them inside", g_asked, g_wide ? 8 : 4, g_inside);
 }
-// The caller has checked the core's size and CRC32.
-void par_city_field_install(unsigned char* base)
+// The caller has checked the core's size and CRC32.  Alice: Madness Returns has the same code at other addresses, all of it ALICE_FIELD further on.
+#define ALICE_FIELD 0xBDA0
+void par_city_field_install(unsigned char* base, int game)
 {
-    static const struct { unsigned at, n; unsigned char sig[12]; } s[] = {
-        { 0x11BEF0, 9, { 0x8B, 0x75, 0xEC, 0x0F, 0x57, 0xC0, 0x83, 0xC6, 0x08 } }, { 0x11C01A, 8, { 0x8B, 0x4D, 0xEC, 0x8B, 0x55, 0x98, 0x33, 0xC0 } },
-        { 0x11C326, 9, { 0x8B, 0x75, 0xEC, 0x8B, 0x45, 0xE0, 0x0F, 0x57, 0xC0 } }, { 0x11C44C, 7, { 0x80, 0x7D, 0xFB, 0x00, 0x8B, 0x55, 0xF0 } },
-        { 0x11AAC0, 6, { 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00 } }, { 0x11AEF0, 6, { 0x83, 0xEC, 0x18, 0x53, 0x56, 0x57 } }, { 0x114C00, 9, { 0x8B, 0x44, 0x24, 0x04, 0xF3, 0x0F, 0x10, 0x51, 0x5C } },
-        { 0x1D8F0, 6, { 0x53, 0x8B, 0x5C, 0x24, 0x10, 0x55 } }, { 0x333C70, 4, { 0x76, 0xCC, 0x2B, 0x32 } } };
+    const int alice = game == PC_GAME_ALICE; const unsigned helper = alice ? 0x1BFA0 : 0x1D8F0, tiny = alice ? 0x334C90 : 0x333C70, d = alice ? ALICE_FIELD : 0;
+    const struct { unsigned at, n; unsigned char sig[12]; } s[] = {
+        { 0x11BEF0 + d, 9, { 0x8B, 0x75, 0xEC, 0x0F, 0x57, 0xC0, 0x83, 0xC6, 0x08 } }, { 0x11C01A + d, 8, { 0x8B, 0x4D, 0xEC, 0x8B, 0x55, 0x98, 0x33, 0xC0 } },
+        { 0x11C326 + d, 9, { 0x8B, 0x75, 0xEC, 0x8B, 0x45, 0xE0, 0x0F, 0x57, 0xC0 } }, { 0x11C44C + d, 7, { 0x80, 0x7D, 0xFB, 0x00, 0x8B, 0x55, 0xF0 } },
+        { 0x11AAC0 + d, 6, { 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00 } }, { 0x11AEF0 + d, 6, { 0x83, 0xEC, 0x18, 0x53, 0x56, 0x57 } }, { 0x114C00 + d, 9, { 0x8B, 0x44, 0x24, 0x04, 0xF3, 0x0F, 0x10, 0x51, 0x5C } },
+        { helper, 6, { 0x53, 0x8B, 0x5C, 0x24, 0x10, 0x55 } }, { tiny, 4, { 0x76, 0xCC, 0x2B, 0x32 } } };
     for (int i = 0; i < (int)(sizeof(s) / sizeof(s[0])); ++i) if (memcmp(base + s[i].at, s[i].sig, s[i].n)) { logf_("par/city: force field code not recognised at %X - it stays as it is", s[i].at); return; }
     char p[MAX_PATH * 2]; snprintf(p, sizeof(p), "%spar_nofield.txt", g_ctl->dir);
     if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { logf_("par/city: original force fields (par_nofield.txt)"); return; }
-    g_sphere = base + 0x114C00; g_spherical = base + 0x11AAC0; g_cartesian = base + 0x11AEF0; memcpy(&g_tiny, base + 0x333C70, 4); g_wide = have_avx2();
-    unsigned char *a = base + 0x11BEF0, *b = base + 0x11C326; DWORD old;
-    g_fluid_resume = a + 6; g_fluid_done = base + 0x11C01A; g_cloth_resume = b + 6; g_cloth_done = base + 0x11C44C;
+    g_sphere = base + 0x114C00 + d; g_spherical = base + 0x11AAC0 + d; g_cartesian = base + 0x11AEF0 + d; memcpy(&g_tiny, base + tiny, 4); g_wide = have_avx2();
+    unsigned char *a = base + 0x11BEF0 + d, *b = base + 0x11C326 + d; DWORD old;
+    g_fluid_resume = a + 6; g_fluid_done = base + 0x11C01A + d; g_cloth_resume = b + 6; g_cloth_done = base + 0x11C44C + d;
     if (!VirtualProtect(a, b + 6 - a, PAGE_EXECUTE_READWRITE, &old)) { logf_("par/city: force field code could not be changed"); return; }
     a[0] = 0xE9; *(int*)(a + 1) = (int)((unsigned char*)hook_fluid - (a + 5)); a[5] = 0x90;
     b[0] = 0xE9; *(int*)(b + 1) = (int)((unsigned char*)hook_cloth - (b + 5)); b[5] = 0x90;

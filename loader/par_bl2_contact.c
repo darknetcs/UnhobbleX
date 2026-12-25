@@ -270,6 +270,7 @@ static const ContactBuild g_contact[] = {                                  // fr
     { PC_GAME_BUREAU,      0x1FAE7D, 0x1FB9BA, 0x07EC50, 0x25DC60, 0x25F819, 0x38, hook_box },
     { PC_GAME_BL2,         0x1FD37D, 0x1FDEBA, 0x080B70, 0x260B10, 0x2626C9, 0x38, hook_box },
     { PC_GAME_ARKHAM_CITY, 0x1FD9AD, 0x1FE4AD, 0x0E94E0, 0x252A90, 0x2546C3, 0x28, hook_box_city },
+    { PC_GAME_ALICE,       0x1F7B5D, 0x1F865D, 0x0E9A40, 0x251590, 0x2531C3, 0x28, hook_box_city },
 };
 
 // The caller has checked the core's size and CRC32.
