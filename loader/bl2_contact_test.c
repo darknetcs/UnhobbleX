@@ -1,4 +1,4 @@
-// bl2_contact_test.c - compares par_bl2_contact.c with the original code of The Bureau's PhysXCore.dll (2.8.4.8), bit for bit, and times both.
+// bl2_contact_test.c - compares par_bl2_contact.c with the original code of the PhysXCore.dll of The Bureau, Borderlands 2 or Arkham City, bit for bit, and times both.
 // Not part of the loader.  Build (Linux, as build.sh): clang-cl ... bl2_contact_test.c ; run: bl2_contact_test.exe <PhysXCore.dll> [seconds] [sse] [seed]
 // With "loader" instead of "sse", PhysXLoader.dll, PhysXCore.dll (with cudart32_41_22.dll) and a physx_par.txt saying 12 beside the test are used: the finished loader installs its hooks as in the game.
 #include <stdio.h>
@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <math.h>
 #include "par_bl2_contact.c"
+static const ContactBuild* g_b; static unsigned g_alloc;                                                         // which core, and its allocator pointer
 static ParCtl g_c; ParCtl* g_ctl = &g_c;
 void logf_(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
 static unsigned g_seed = 12345;
@@ -31,7 +32,7 @@ static void make_mesh(int c)                                               // a 
 }
 
 // ---- the box loop, entered in the middle of 1F95C0 with the frame it would have there
-static void* g_enter;
+static void* g_enter; static int city;                                     // Arkham City has a larger frame
 static __declspec(naked) void __cdecl run_box(void* collider, const unsigned* leaf, unsigned leaves, const unsigned* table)
 {
     __asm {
@@ -46,6 +47,10 @@ static __declspec(naked) void __cdecl run_box(void* collider, const unsigned* le
     inner:
         mov edx, ebp
         sub esp, 0xC0
+        cmp city, 0
+        je frame
+        sub esp, 8
+    frame:
         push ebx
         push ebp
         push esi
@@ -53,10 +58,13 @@ static __declspec(naked) void __cdecl run_box(void* collider, const unsigned* le
         mov edi, [edx + 8]
         mov eax, [edx + 12]
         mov [esp + 0x38], eax
+        mov [esp + 0x28], eax
         mov eax, [edx + 16]
         mov [esp + 0x2C], eax
+        mov [esp + 0x24], eax
         mov eax, [edx + 20]
         mov [esp + 0x90], eax
+        mov [esp + 0x80], eax
         xor ebp, ebp
         jmp dword ptr [g_enter]
     }
@@ -85,6 +93,8 @@ int main(int argc, char** argv)
     HMODULE m = argc > 1 ? LoadLibraryExA(argv[1], NULL, DONT_RESOLVE_DLL_REFERENCES) : NULL; if (!m) { printf("cannot load the DLL\n"); return 2; }
     HMODULE o = NULL; { char tmp[MAX_PATH]; strcpy(tmp, "orig_core.dll"); CopyFileA(argv[1], tmp, FALSE); o = LoadLibraryExA(tmp, NULL, DONT_RESOLVE_DLL_REFERENCES); }       // a second copy that stays unpatched
     if (!o || o == m) { printf("no second copy\n"); return 2; }
+    for (int i = 0; i < 3; ++i) { const ContactBuild* b = &g_contact[i]; const unsigned char* q = (unsigned char*)o + b->site; if (q[0] == 0xE8 && *(int*)(q + 1) == (int)(b->contact - b->site - 5)) { g_b = b; g_alloc = i == 0 ? 0x2C4D34 : i == 1 ? 0x2CA0BC : 0x35DD04; } }
+    if (!g_b) { printf("unknown core\n"); return 2; } printf("core %d\n", g_b->game); city = g_b->game == PC_GAME_ARKHAM_CITY;
     double secs = argc > 2 ? atof(argv[2]) : 20; if (argc > 4) g_seed = atoi(argv[4]) | 1;
     g_ctl->enabled = 1; g_ctl->threads = 12; g_ctl->log_stats = 1;
     void* fresh = NULL;
@@ -92,10 +102,10 @@ int main(int argc, char** argv)
         HMODULE l = LoadLibraryA(".\\PhysXLoader.dll"); void* (__cdecl *create)(unsigned, void*, void*, const void*, int*) = l ? (void*)GetProcAddress(l, "NxCreatePhysicsSDK") : NULL; int err = -1;
         if (!create) { printf("no loader\n"); return 2; }
         static const unsigned desc[16] = { 0x10000, 0x100, 0x800, 0, 2, 0x40, 8, 0 }; void* sdk = create(0x02080400, NULL, NULL, desc, &err); m = GetModuleHandleA("PhysXCore.dll"); printf("SDK %s, error %d\n", sdk ? "created" : "missing", err); if (!m || !sdk) return 2;
-        unsigned char* site = (unsigned char*)m + 0x25F819; fresh = site + 5 + *(int*)(site + 1); if (((unsigned char*)m)[0x1FAE7D] != 0xE9 || fresh == (char*)m + 0x25DC60) { printf("not hooked\n"); return 2; }
-    } else par_bl2_contact_install((unsigned char*)m);
+        unsigned char* site = (unsigned char*)m + g_b->site; fresh = site + 5 + *(int*)(site + 1); if (((unsigned char*)m)[g_b->box] != 0xE9 || fresh == (char*)m + g_b->contact) { printf("not hooked\n"); return 2; }
+    } else par_bl2_contact_install((unsigned char*)m, g_b->game);
     if (!g_on && !fresh) return 2; if (argc > 3 && !strcmp(argv[3], "sse")) g_wide = 0;
-    DWORD old; if (!fresh) *(void**)((char*)m + 0x2C4D34) = alloc_obj; *(void**)((char*)o + 0x2C4D34) = alloc_obj;
+    DWORD old; if (!fresh) *(void**)((char*)m + g_alloc) = alloc_obj; *(void**)((char*)o + g_alloc) = alloc_obj;
     void* orig = g_orig_contact; (void)old; printf("%d lanes\n", g_wide ? 8 : 4);
     long long cases = 0, bad = 0, pairs = 0, hits = 0, flags2 = 0; double to = 0, tn = 0;
     static unsigned tl[NT]; static unsigned short ids[NP]; static struct { unsigned r0, r4; const float* v; const unsigned* t; } mesh = { 0, 0, verts, tris };
@@ -114,7 +124,7 @@ int main(int argc, char** argv)
         }
         for (unsigned i = 0; i < n; ++i) ids[i] = (unsigned short)((i * 7 + c) % NP);
         memcpy(pb, pa, sizeof(pa)); memcpy(pc, pa, sizeof(pa)); set_fpu(c);
-        g_orig_contact = (char*)o + 0x25DC60; double t = ms(); contact_original((const Mesh*)&mesh, pb, ids, n, tl, nt, r1, r2); to += ms() - t;
+        g_orig_contact = (char*)o + g_b->contact; double t = ms(); contact_original((const Mesh*)&mesh, pb, ids, n, tl, nt, r1, r2); to += ms() - t;
         g_orig_contact = fresh ? fresh : orig; t = ms(); if (fresh) contact_original((const Mesh*)&mesh, pc, ids, n, tl, nt, r1, r2); else contact((const Mesh*)&mesh, pc, ids, n, tl, nt, r1, r2); tn += ms() - t; _mm_setcsr(0x1F80);
         for (unsigned i = 0; i < n; ++i) { unsigned f = *(unsigned*)(pb + ids[i] * 0x80 + 0x1C) ; hits += f != *(unsigned*)(pa + ids[i] * 0x80 + 0x1C) || *(unsigned*)(pb + ids[i] * 0x80 + 0x4C); flags2 += *(unsigned*)(pb + ids[i] * 0x80 + 0x5C) != 0; }
         for (int i = 0; i < NP; ++i) if (memcmp(pb + i * 0x80, pc + i * 0x80, 0x80)) { ++bad; if (said++ < 3) for (int k = 0; k < 32; ++k) if (memcmp(pb + i * 0x80 + k * 4, pc + i * 0x80 + k * 4, 4)) printf("case %d particle %d +%02X: %08X %08X\n", c, i, k * 4, ((unsigned*)(pb + i * 0x80))[k], ((unsigned*)(pc + i * 0x80))[k]); }
@@ -127,7 +137,7 @@ int main(int argc, char** argv)
         for (unsigned i = 0; i < nt; ++i) tl[i] = rnd() % nt_mesh;
         memset(pa, 0, sizeof(pa)); for (int i = 0; i < NP; ++i) { float* p = (float*)(pa + i * 0x80); const float* q = verts + tris[tl[rnd() % nt] * 3] * 3; for (int k = 0; k < 3; ++k) { p[k] = q[k] + rf(-r1, r1); p[4 + k] = p[k] + rf(-r1, r1); } }
         for (unsigned i = 0; i < n; ++i) ids[i] = (unsigned short)(i * 7);
-        memcpy(pb, pa, sizeof(pa)); g_orig_contact = (char*)o + 0x25DC60; contact_original((const Mesh*)&mesh, pb, ids, n, tl, nt, r1, r2); g_orig_contact = fresh ? fresh : orig;
+        memcpy(pb, pa, sizeof(pa)); g_orig_contact = (char*)o + g_b->contact; contact_original((const Mesh*)&mesh, pb, ids, n, tl, nt, r1, r2); g_orig_contact = fresh ? fresh : orig;
         Many q = { (const Mesh*)&mesh, pa, pb, ids, n, tl, nt, r1, r2, fresh ? (void*)contact_original : (void*)contact }; HANDLE h[12];
         for (int i = 0; i < 12; ++i) h[i] = CreateThread(NULL, 0, many, &q, 0, NULL); WaitForMultipleObjects(12, h, TRUE, INFINITE); for (int i = 0; i < 12; ++i) CloseHandle(h[i]);
         mruns += q.runs; mbad += q.bad;
@@ -145,8 +155,8 @@ int main(int argc, char** argv)
         for (int k = 0; k < 3; ++k) { f[0xA0/4 + k] = -(near_[0] * r[k] + near_[1] * r[3 + k] + near_[2] * r[6 + k]) + rf(-e, e); f[0xB8/4 + k] = e * rf(.1f, 2); }
         static unsigned char fake[0x20]; *(unsigned**)(fake + 0x10) = tris; *(float**)(fake + 0x14) = verts; *(void**)(ca + 0xC) = fake; *(unsigned*)(ca + 4) &= ~4u;
         memcpy(cb, ca, 0x140); memcpy(cc, ca, 0x140); unsigned room = fresh ? 65536 : 4; List lb = { room, 0, malloc(room * 4), 2.f }, lc = { room, 0, malloc(room * 4), 2.f }; void *plb = &lb, *plc = &lc; *(void**)(cb + 0x10) = plb; *(void**)(cc + 0x10) = plc;
-        set_fpu(c); g_enter = (char*)o + 0x1FAE7D; double t = ms(); run_box(cb, leaf, ll, table); to += ms() - t;
-        g_enter = (char*)m + 0x1FAE7D; t = ms(); run_box(cc, leaf, ll, table); tn += ms() - t; _mm_setcsr(0x1F80);
+        set_fpu(c); g_enter = (char*)o + g_b->box; double t = ms(); run_box(cb, leaf, ll, table); to += ms() - t;
+        g_enter = (char*)m + g_b->box; t = ms(); run_box(cc, leaf, ll, table); tn += ms() - t; _mm_setcsr(0x1F80);
         btris += *(unsigned*)(cb + 0x30) - *(unsigned*)(ca + 0x30); found += lb.n; grown += lb.cap > room || fresh;
         *(void**)(cc + 0x10) = *(void**)(cb + 0x10);
         if (memcmp(cb, cc, 0x140) || lb.n != lc.n || lb.cap != lc.cap || memcmp(lb.data, lc.data, lb.n * 4)) { if (bbad++ < 3) printf("box case %d: %u and %u triangles, flags %X %X, counted %X %X\n", c, lb.n, lc.n, *(unsigned*)(cb + 4), *(unsigned*)(cc + 4), *(unsigned*)(cb + 0x30), *(unsigned*)(cc + 0x30)); }
@@ -155,6 +165,6 @@ int main(int argc, char** argv)
     printf("boxes: %lld cases, %lld triangles, %lld found, %lld lists grown, %lld cases differ; original %.1f ms, new %.1f ms: %.2f times as fast\n", cases, btris, found, grown, bbad, to, tn, to / tn);
     if (fresh) return bad || bbad || !hits || !found;
     g_ctl->enabled = 0; memcpy(cb, ca, 0x140); memcpy(cc, ca, 0x140); List lb = { 4096, 0, malloc(16384), 2.f }, lc = { 4096, 0, malloc(16384), 2.f }; *(void**)(cb + 0x10) = &lb; *(void**)(cc + 0x10) = &lc;       // switched off: the original
-    g_enter = (char*)o + 0x1FAE7D; run_box(cb, leaf, 1, table); g_enter = (char*)m + 0x1FAE7D; run_box(cc, leaf, 1, table); int off = lb.n == lc.n && !memcmp(lb.data, lc.data, lb.n * 4); printf("switched off: %s\n", off ? "same" : "DIFFERENT");
+    g_enter = (char*)o + g_b->box; run_box(cb, leaf, 1, table); g_enter = (char*)m + g_b->box; run_box(cc, leaf, 1, table); int off = lb.n == lc.n && !memcmp(lb.data, lc.data, lb.n * 4); printf("switched off: %s\n", off ? "same" : "DIFFERENT");
     par_bl2_contact_report(); return bad || bbad || !off || !hits || !found || !grown;
 }

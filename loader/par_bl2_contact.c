@@ -1,7 +1,7 @@
-// par_bl2_contact.c - vectorised particle-against-mesh contacts for the PhysX 2.8.4.8 core of The Bureau: XCOM Declassified.
+// par_bl2_contact.c - vectorised particle-against-mesh contacts for the PhysX 2.8.4 cores of The Bureau: XCOM Declassified, Borderlands 2 and Arkham City.
 //
 // par_bl2.c already spreads the fluid packets over the threads; this makes the work itself cheaper.  Over the chasm 81% of the PhysX time went into two
-// loops that take one triangle at a time (RVAs of that PhysXCore.dll):
+// loops that take one triangle at a time (RVAs of The Bureau's PhysXCore.dll; g_contact has the others):
 //   1FAE7D  inside 1F95C0 (box against a mesh, collecting triangles): every triangle of the tree leaves that were reached, 13 separating axes each
 //   25DC60  each particle of a cell against each triangle collected for it, through 25D2B0
 // Nearly all of those tests end in "nothing".  So:
@@ -174,6 +174,25 @@ static __declspec(naked) void hook_box(void)
         jmp dword ptr [g_box_resume]
     }
 }
+static __declspec(naked) void hook_box_city(void)                          // the same with Arkham City's stack frame
+{
+    __asm {
+        call wanted
+        test eax, eax
+        je original
+        push dword ptr [esp + 0x80]
+        push dword ptr [esp + 0x28]
+        push dword ptr [esp + 0x30]
+        push edi
+        call box_leaves
+        add esp, 16
+        jmp dword ptr [g_box_done]
+    original:
+        mov ecx, [esp + 0x28]
+        mov edx, [ecx]
+        jmp dword ptr [g_box_resume]
+    }
+}
 
 // ---- 25DC60.  ps: particles of 0x80 bytes; ids: which of them; tri: the triangles of this cell; r1, r2: the two contact distances
 static __declspec(naked) void __cdecl contact_original(const Mesh* mesh, unsigned char* ps, const unsigned short* ids, unsigned n, const unsigned* tri, unsigned nt, float r1, float r2)
@@ -246,20 +265,29 @@ void par_bl2_contact_report(void)
     if (g_on && g_tested) logf_("par/bl2: contacts: %ld k particle-triangle tests in groups of %d, %ld passed on to the original", g_tested, g_wide ? 8 : 4, g_passed);
 }
 
+typedef struct ContactBuild { int game; unsigned box, done, grow, contact, site; unsigned char frame; void (*hook)(void); } ContactBuild;
+static const ContactBuild g_contact[] = {                                  // frame: where the loop keeps its list of leaves
+    { PC_GAME_BUREAU,      0x1FAE7D, 0x1FB9BA, 0x07EC50, 0x25DC60, 0x25F819, 0x38, hook_box },
+    { PC_GAME_BL2,         0x1FD37D, 0x1FDEBA, 0x080B70, 0x260B10, 0x2626C9, 0x38, hook_box },
+    { PC_GAME_ARKHAM_CITY, 0x1FD9AD, 0x1FE4AD, 0x0E94E0, 0x252A90, 0x2546C3, 0x28, hook_box_city },
+};
+
 // The caller has checked the core's size and CRC32.
-void par_bl2_contact_install(unsigned char* base)
+void par_bl2_contact_install(unsigned char* base, int game)
 {
-    static const unsigned char sig_box[13] = { 0x8B, 0x4C, 0x24, 0x38, 0x8B, 0x11, 0x8B, 0x84, 0x24, 0x90, 0, 0, 0 }, sig_done[2] = { 0xB0, 0x01 }, sig_grow[8] = { 0x83, 0xEC, 0x0C, 0xF3, 0x0F, 0x10, 0x46, 0x0C };
-    static const unsigned char sig_contact[6] = { 0x83, 0xEC, 0x60, 0x8B, 0x48, 0x0C };
-    unsigned char *box = base + 0x1FAE7D, *site = base + 0x25F819, sig_site[5] = { 0xE8 }; *(int*)(sig_site + 1) = 0x25DC60 - (0x25F819 + 5);
-    if (memcmp(box, sig_box, sizeof(sig_box)) || memcmp(base + 0x1FB9BA, sig_done, 2) || memcmp(base + 0x7EC50, sig_grow, 8) || memcmp(base + 0x25DC60, sig_contact, 6) || memcmp(site, sig_site, 5)) {
+    static const unsigned char sig_done[2] = { 0xB0, 0x01 }, sig_grow[8] = { 0x83, 0xEC, 0x0C, 0xF3, 0x0F, 0x10, 0x46, 0x0C }, sig_contact[6] = { 0x83, 0xEC, 0x60, 0x8B, 0x48, 0x0C };
+    const ContactBuild* b = NULL; for (int i = 0; i < (int)(sizeof(g_contact) / sizeof(g_contact[0])); ++i) if (g_contact[i].game == game) b = &g_contact[i];
+    if (!b) return;
+    unsigned char *box = base + b->box, *site = base + b->site, sig_site[5] = { 0xE8 }; *(int*)(sig_site + 1) = (int)(b->contact - (b->site + 5));
+    const unsigned char sig_box[6] = { 0x8B, 0x4C, 0x24, b->frame, 0x8B, 0x11 };
+    if (memcmp(box, sig_box, 6) || memcmp(base + b->done, sig_done, 2) || memcmp(base + b->grow, sig_grow, 8) || memcmp(base + b->contact, sig_contact, 6) || memcmp(site, sig_site, 5)) {
         logf_("par/bl2: contact code not recognised - it stays as it is"); return;
     }
-    g_orig_contact = base + 0x25DC60; g_grow = base + 0x7EC50; g_box_resume = box + 6; g_box_done = base + 0x1FB9BA; g_wide = have_avx2();
+    g_orig_contact = base + b->contact; g_grow = base + b->grow; g_box_resume = box + 6; g_box_done = base + b->done; g_wide = have_avx2();
     DWORD o1, o2;
     if (!VirtualProtect(box, 6, PAGE_EXECUTE_READWRITE, &o1)) { logf_("par/bl2: contact code could not be changed"); return; }
     if (!VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &o2)) { VirtualProtect(box, 6, o1, &o1); logf_("par/bl2: contact code could not be changed"); return; }
-    box[0] = 0xE9; *(int*)(box + 1) = (int)((unsigned char*)hook_box - (box + 5)); box[5] = 0x90;
+    box[0] = 0xE9; *(int*)(box + 1) = (int)((unsigned char*)b->hook - (box + 5)); box[5] = 0x90;
     *(int*)(site + 1) = (int)((unsigned char*)hook_contact - (site + 5));
     VirtualProtect(box, 6, o1, &o1); VirtualProtect(site, 5, o2, &o2);
     FlushInstructionCache(GetCurrentProcess(), box, 6); FlushInstructionCache(GetCurrentProcess(), site, 5);
