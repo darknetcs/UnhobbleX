@@ -53,6 +53,7 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 | Mirror's Edge (Steam) | Very fast now overall, let me know if you find any slow spots still. |
 | Cryostasis (Full game + Tech Demo) | Particles and fluids. Start the full game from UnhobbleX. |
 | The Bureau: XCOM Declassified (Steam) | Particles, fluids and APEX effects. New, little tested. |
+| Borderlands: The Pre-Sequel (Steam) | Particles and fluids. New, little tested. |
 
 ## Modes and controls
 

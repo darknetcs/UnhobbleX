@@ -53,6 +53,10 @@ static const Bl2Build g_builds[] = {
     { "2.8.4.4 (Alice: Madness Returns, 3,567,104 bytes)", 3567104, 0xC5BC4653u, 0x235580, 0x235732, 0x234D60, 0x0377E0, 0xE524, 0x10D060, PC_GAME_ALICE, 0, 0x1FB7BE, 0x1FB8E0, 0x1FB943 },
     // The Bureau: XCOM Declassified's own core (Binaries\Win32): collision, SPH and read-only createFluid diagnostics.
     { "2.8.4.8 (The Bureau: XCOM Declassified, 4,029,440 bytes)", 4029440, 0xDD52B838u, 0x24DB00, 0x24DCB2, 0x24D2D0, 0x0379E0, 0xE52C, 0x117850, PC_GAME_BUREAU, 0, 0x20A7CE, 0x20A8F0, 0x20A953 },
+    // Borderlands: The Pre-Sequel's own core (Binaries\Win32): BL2's 2.8.4.6 code built again (14 June 2012), within a few hundred bytes of The Bureau's
+    // addresses and the same file size as its core, so it is told apart by the signatures at these addresses and then the CRC. Collision, SPH and
+    // read-only createFluid diagnostics; BL2's own-fluid hooks are not ported (they need the game's exe).
+    { "2.8.4.6 (Borderlands: The Pre-Sequel, 4,029,440 bytes)", 4029440, 0x721E6935u, 0x24DBE0, 0x24DD92, 0x24D3B0, 0x037960, 0xE52C, 0x117990, PC_GAME_TPS, 0, 0x20A8BE, 0x20A9E0, 0x20AA43 },
 };
 #define MAX_WORKERS     31
 #define PKT_CELL        0x30            // packet+0x30 -> cell record {s16 x,y,z; u16 count @+6; u16 first @+8}
@@ -652,11 +656,11 @@ int par_bl2_try_install(HMODULE core, int stats, int skip)
     VirtualProtect(tgt, 16, old, &old);
     FlushInstructionCache(GetCurrentProcess(), tgt, 16);
 
-    {                                                                       // Shared createFluid entry for BL2, City, Alice and The Bureau.
+    {                                                                       // Shared createFluid entry for BL2, City, Alice, The Bureau and the Pre-Sequel.
         static const unsigned char sig_bl2[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x81, 0xEC, 0x84, 0x01, 0x00, 0x00 };
         static const unsigned char sig_city[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x81, 0xEC, 0x4C, 0x01, 0x00, 0x00 };   // City and Alice
         unsigned cf_rva = bd->createfluid;
-        const unsigned char* sig_cf = bd->full || bd->game == PC_GAME_BUREAU ? sig_bl2 : sig_city;   // The Bureau: BL2's frame
+        const unsigned char* sig_cf = bd->full || bd->game == PC_GAME_BUREAU || bd->game == PC_GAME_TPS ? sig_bl2 : sig_city;   // The Bureau and the Pre-Sequel: BL2's frame
         if (memcmp(base + cf_rva, sig_cf, sizeof(sig_bl2))) logf_("par/bl2: createFluid signature mismatch - fluid logging off");
         else {
             unsigned char* ct = (unsigned char*)VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);

@@ -48,6 +48,8 @@ static const SphBuild sph_city = { 0x0C21E7, 0x0A9BC0, 0x0A9BEB, 0x0A99F0, 0x0A9
 static const SphBuild sph_alice = { 0x07EAC7, 0x0664A0, 0x0664CB, 0x0662D0, 0x066469, 0x06637D, 0x0656E0, 0x0663B2, 0x065440, 0x34BAC8, 0x6C };
 // The Bureau: XCOM Declassified's 2.8.4.8 core, built with BL2's compiler: BL2's passes at other addresses.
 static const SphBuild sph_bureau = { 0x0B0A17, 0x08D5E0, 0x08D60B, 0x08D410, 0x08D5A9, 0x08D4BD, 0x08C830, 0x08D4F2, 0x08C580, 0x2B3A80, 0x74 };
+// Borderlands: The Pre-Sequel's core: BL2's passes again, close to The Bureau's addresses.
+static const SphBuild sph_tps = { 0x0B0B27, 0x08D6D0, 0x08D6FB, 0x08D500, 0x08D699, 0x08D5AD, 0x08C920, 0x08D5E2, 0x08C670, 0x2B4A80, 0x74 };
 #define NREC            26
 #define BBYTES          0x18A
 #define BSTRIDE         ((BBYTES + 15) & ~15)
@@ -682,7 +684,8 @@ static __declspec(naked) void thunk_cell(void)                        // replace
 // ---- install
 void par_bl2_sph_install(unsigned char* base, int stats, int game)
 {
-    const SphBuild* b = game == PC_GAME_ARKHAM_CITY ? &sph_city : game == PC_GAME_ALICE ? &sph_alice : game == PC_GAME_BUREAU ? &sph_bureau : &sph_bl2;
+    const SphBuild* b = game == PC_GAME_ARKHAM_CITY ? &sph_city : game == PC_GAME_ALICE ? &sph_alice : game == PC_GAME_BUREAU ? &sph_bureau :
+                         game == PC_GAME_TPS ? &sph_tps : &sph_bl2;
     char p[MAX_PATH * 2]; snprintf(p, sizeof(p), "%spar_nosph.txt", g_ctl->dir);
     if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES || (GetEnvironmentVariableA("PXPAR_NOSPH", p, 4) && p[0] == '1')) { logf_("par/sph: disabled (par_nosph.txt / PXPAR_NOSPH)"); return; }
     g_stats = stats; g_nosplit = 1;                                          // splitting a cell into per-list tasks is correct (hash-verified) but gained almost nothing: opt-in with PXPAR_SPHSPLIT=1
@@ -739,7 +742,7 @@ void par_bl2_sph_install(unsigned char* base, int stats, int game)
       FlushInstructionCache(GetCurrentProcess(), base + lo, hi - lo);
     }
     snprintf(p, sizeof(p), "%spar_nosphpairs.txt", g_ctl->dir);
-    if (game == PC_GAME_ALICE) logf_("par/sph: original pair loops (the faster ones are checked on the cores of Borderlands 2, The Bureau and Arkham City only)");
+    if (game == PC_GAME_ALICE) logf_("par/sph: original pair loops (the faster ones are checked on the cores of Borderlands 2, the Pre-Sequel, The Bureau and Arkham City only)");
     else if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) par_sph_pairs_init(); else logf_("par/sph: original pair loops (par_nosphpairs.txt)");
     g_on = 1;
     if (g_city_trace) city_install_wait_trace(base);

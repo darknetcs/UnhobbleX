@@ -27,6 +27,7 @@
 #define PC_GAME_ARKHAM_CITY 7     // Batman: Arkham City (par_bl2.c collision and SPH)
 #define PC_GAME_ALICE    8          // Alice: Madness Returns (par_bl2.c collision and SPH on its Arkham City-like core; docs/ALICE_MADNESS_RETURNS_AUDIT.md)
 #define PC_GAME_BUREAU   9        // The Bureau: XCOM Declassified (par_bl2.c collision and SPH)
+#define PC_GAME_TPS      10       // Borderlands: The Pre-Sequel (par_bl2.c collision and SPH)
 
 #define PC_FLAG_PAR      1                  // step ran in parallel
 #define PC_FLAG_SMALL    2                  // hook on, but too little work: ran serially
