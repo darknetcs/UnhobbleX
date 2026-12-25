@@ -552,6 +552,8 @@ extern void par_bl2_sptab_report(void);
 extern void par_city_cloth_budget_install(unsigned char* base);
 extern void par_bl2_contact_install(unsigned char* base, int game);
 extern void par_bl2_contact_report(void);
+extern void par_city_field_install(unsigned char* base);
+extern void par_city_field_report(void);
 
 void par_bl2_report(void)
 {
@@ -561,6 +563,7 @@ void par_bl2_report(void)
     par_bl2_dense_report();
     par_bl2_sptab_report();
     par_bl2_contact_report();
+    par_city_field_report();
     LARGE_INTEGER f; QueryPerformanceFrequency(&f);
     if (g_calls_par || g_calls_ser || g_calls_busy)
         logf_("par/bl2: calls parallel %ld, serial %ld, busy-fallback %ld, queue mismatches %ld, avg parallel call %.3f ms", g_calls_par, g_calls_ser, g_calls_busy, g_calls_mismatch,
@@ -687,6 +690,7 @@ int par_bl2_try_install(HMODULE core, int stats, int skip)
     par_bl2_sptab_install(base, bd->game);                                  // exact reuse of the dense path's spatial tables, Alice (par_bl2_sptab.c)
     if (bd->game == PC_GAME_ARKHAM_CITY) par_city_cloth_budget_install(base);
     par_bl2_contact_install(base, bd->game);                                     // contacts with meshes, vectorised (par_bl2_contact.c)
+    if (bd->game == PC_GAME_ARKHAM_CITY) par_city_field_install(base);           // force fields on particles and cloth (par_city_field.c)
     logf_("par/bl2: hook installed in core %s (stage core+0x%X, packet core+0x%X), %s, %d threads total, serial below %d us predicted, task floor %d us, forced split above %d particles",
           bd->name, RVA_STAGE, RVA_PKT, g_ctl->enabled ? "ENABLED" : "dormant", g_ctl->threads, g_ctl->min_us, g_ctl->target_us, g_ctl->split_min);
     return 1;
