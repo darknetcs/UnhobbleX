@@ -27,6 +27,7 @@
 #include <intrin.h>
 #include <immintrin.h>
 #include "par_ctl.h"
+#include "par_cpu.h"
 #include "par_apex_jet.h"
 
 extern void logf_(const char* fmt, ...);
@@ -130,11 +131,6 @@ static __forceinline __m128i mul_lo(__m128i a, int k)                     // low
 #undef V_DONE
 #undef I_MUL
 
-#if defined(__clang__) || defined(__GNUC__)
-#define TARGET(x) __attribute__((target(x)))                               // only these functions may use the newer instructions
-#else
-#define TARGET(x)
-#endif
 #define V_ZERO _mm256_setzero_ps()
 #define V_SET _mm256_set1_ps
 #define V_ADD _mm256_add_ps
@@ -207,13 +203,10 @@ static __forceinline __m128i mul_lo(__m128i a, int k)                     // low
 #undef I_MUL
 
 static void (*run_range)(const JetCall* c, unsigned from, unsigned to) = run_range_sse2;
-static TARGET("xsave") int have_avx2(void)                                 // the processor has it and the system saves the wide registers
+static int use_avx2(void)
 {
-    int r[4]; char v[4];
-    if (GetEnvironmentVariableA("PXPAR_JETSSE2", v, sizeof(v)) == 1 && v[0] == '1') return 0;                         // a test of the other version
-    __cpuid(r, 0); if (r[0] < 7) return 0;
-    __cpuid(r, 1); if ((r[2] & 0x18000000) != 0x18000000 || (_xgetbv(0) & 6) != 6) return 0;
-    __cpuidex(r, 7, 0); return r[1] >> 5 & 1;
+    char v[4]; if (GetEnvironmentVariableA("PXPAR_JETSSE2", v, sizeof(v)) == 1 && v[0] == '1') return 0;                         // a test of the other version
+    return have_avx2();
 }
 
 // ---- pool: the blocks of one query
@@ -403,7 +396,7 @@ void par_apex_jet_poll(void)
     if (!jets && (m = GetModuleHandleA("APEX_BasicFSCHECKED_x86.dll")) != NULL) {
         unsigned char* base = (unsigned char*)m; char v[8];
         g_check = GetEnvironmentVariableA("PXPAR_JETCHECK", v, sizeof(v)) == 1 && v[0] == '1';
-        g_orig = (sampler_fn)(base + RVA_SAMPLER); if (have_avx2()) run_range = run_range_avx2; last = GetTickCount(); jets = 2;
+        g_orig = (sampler_fn)(base + RVA_SAMPLER); if (use_avx2()) run_range = run_range_avx2; last = GetTickCount(); jets = 2;
         if (!par_core_file_matches(m, 823808, 0x82F82DF4u)) logf_("par/apex: APEX_BasicFS is not the 1.2.3 build this loader knows - jets stay original");
         else if (!par_apex_swap_slot((void**)(base + RVA_SLOT), base + RVA_SAMPLER, (void*)hook_sampler)) logf_("par/apex: the JetFS vtable could not be changed - jets stay original");
         else { jets = 1; g_attrvt = base + RVA_ATTRVT; g_jetvt = base + RVA_JETVT; logf_("par/apex: jet field sampler hooked (APEX 1.2.3 BasicFS+%X, %s)%s", RVA_SAMPLER, run_range == run_range_avx2 ? "AVX2" : "SSE2", g_check ? ", CHECK MODE: the original runs too" : ""); }
