@@ -33,6 +33,8 @@ assets/readme/banner-light.webp
 assets/readme/panel.webp
 assets/readme/results.webp
 assets/readme/video.webp
+loader/apex_jet_test.c
+loader/apex_particles_test.c
 loader/bl2_adaptive_goo.h
 loader/bl2_goo_interactions.h
 loader/bl2_liquid_pressure.h
@@ -70,6 +72,10 @@ loader/par_280.c
 loader/par_rigid.c
 loader/me_shard_sleep.h
 loader/par_283_tri.c
+loader/par_apex_jet.c
+loader/par_apex_jet.h
+loader/par_apex_jet_math.h
+loader/par_apex_particles.c
 loader/par_bench.c
 loader/par_bench.h
 loader/par_bg.c
