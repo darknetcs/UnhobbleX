@@ -319,6 +319,7 @@ static int runtime_first(void)
 static int sdk_hw_version(void* sdk)
 {
     int hw = -1;
+    if (g_sdk_ver < 0x02070000) return -1;   // 2.6 has a shorter vtable (slot 31 is another method): not asked, and its cores have no GPU path, only the PPU
     __try { hw = ((int (__fastcall*)(void*, void*))(*(void***)sdk)[31])(sdk, NULL); }
     __except (EXCEPTION_EXECUTE_HANDLER) { hw = -1; }
     return hw;

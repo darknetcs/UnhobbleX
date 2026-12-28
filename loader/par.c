@@ -42,6 +42,8 @@ extern void par_ll_ownfluid_poll(void);                                   // Las
 extern void par_ll_ownfluid_not_here(const char* dir, const char* core);   // read only: logs when the own fluid is armed on another core
 extern void par_283_tri_report(void);
 extern void par_280_report(void);
+extern int  par_264_install(unsigned char* base, const char* dir);
+extern void par_264_report(void);
 extern int  par_rigid_install(unsigned char* base, unsigned site);
 extern void par_rigid_report(void);
 extern int par_me_ownfluid_install(unsigned char* core,const char* dir,int build);
@@ -1026,6 +1028,7 @@ void par_report(void)
     extern void mafia_debris_report(void); mafia_debris_report();
     par_bl2_report();
     par_280_report();
+    par_264_report();
     par_rigid_report();
     par_cloth_report();
     qreport();
@@ -1218,6 +1221,15 @@ void par_install(HMODULE core, const char* dir)
             g_threads = n; par_ctl_set_game(PC_GAME_ARKHAM);
             par_arkham_ownfluid_install(g_base, dir, 3);
             logf_("par: hook installed in core 2.8.1.58, 5,827,112 bytes (Arkham Asylum; collision stage only on this build), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
+        }
+        return;
+    }
+    // PhysX 2.6.4 of NVIDIA's legacy System Software 9.13.0604 (CellFactor: Revolution): only the threaded fluid collision stage is mapped (par_264.c
+    // checks its code and both call sites). The game's PPU check is not answered here.
+    if (par_core_file_matches(core, 2946336, 0x9F741E0Cu)) {
+        if (par_264_install(g_base, dir)) {
+            g_threads = n; par_ctl_set_game(PC_GAME_NONE);
+            logf_("par: hook installed in core 2.6.4, 2,946,336 bytes (CellFactor; collision stage only), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
         }
         return;
     }
