@@ -68,7 +68,7 @@ extern "C" const void* __stdcall ux_census_empty_copy(const void* data) {
     *(unsigned**)c=&g_np_zero; return c;                                                  // numParticlesPtr is the first member in every version
 }
 #define UX_DROP(k) static __declspec(naked) void census_drop_##k() { __asm lock inc dword ptr ux_census_calls[4*k] __asm push ecx __asm push dword ptr [esp+8] __asm call ux_census_empty_copy __asm pop ecx __asm mov dword ptr [esp+4],eax __asm jmp dword ptr ux_census_orig[4*k] }
-UX_DROP(5) UX_DROP(9)                                               // addParticles: slot 5 in 2.8.0 to 2.8.4, slot 9 in 2.7.3
+UX_DROP(5) UX_DROP(9)                                               // addParticles: slot 5 in 2.8.0 to 2.8.4, slot 9 in 2.7.3 and 2.6.4
 
 namespace {
 using scene_link::call;
@@ -111,6 +111,25 @@ const FluidSlots kF28 = {3,8,10,12,13,15,19,20,22,24,26,28,30,32,34,36,38,40,42,
 // ux_census_test -probemap 72 -ver 0x02070300: each getter returns the value the test gave that setting, and no other does.
 const char* g_names273[72];
 const FluidSlots kF273 = {3,12,14,16,17,NONE,21,22,24,26,NONE,28,30,32,NONE,34,36,38,NONE,40,42,44,NONE,46,49,51,53,54,55,56,57,58,59,63,65,70,NONE,72,g_names273};
+// 2.6.4 (CellFactor: Revolution, NVIDIA's legacy 9.13.0604 core): 61 entries, in the order of the names below (from
+// MarkPremier/Cellfactor-PhysX-Fix slots264.h, MIT, generated from the 2.6.4 headers). The core's own NpFluid table has 61 entries
+// and its getters sit where these names put them (read from the core's RTTI vtables, 28 Dec 2026). Absent: the reserve and current
+// particle limit pairs, packet data, surface tension, fade-in, projection plane, static friction and attraction, the force-field
+// material. Adhesion is 2.6's name for dynamic friction.
+const char* const g_names264[61] = {
+    "~NxFluid","createEmitter","releaseEmitter","getNbEmitters","getEmitters","createScreenSurfaceMesh",
+    "releaseScreenSurfaceMesh","getNbScreenSurfaceMeshes","getScreenSurfaceMeshes","addParticles","removeAllParticles",
+    "setParticlesWriteData","getParticlesWriteData","setParticleDeletionIdWriteData","getParticleDeletionIdWriteData",
+    "setParticleCreationIdWriteData","getParticleCreationIdWriteData","getSimulationMethod","setSimulationMethod","getStiffness",
+    "setStiffness","getViscosity","setViscosity","getDamping","setDamping","getExternalAcceleration","setExternalAcceleration",
+    "getCollisionMethod","setCollisionMethod","getStaticCollisionRestitution","setStaticCollisionRestitution",
+    "getStaticCollisionAdhesion","setStaticCollisionAdhesion","getDynamicCollisionRestitution","setDynamicCollisionRestitution",
+    "getDynamicCollisionAdhesion","setDynamicCollisionAdhesion","setCollisionResponseCoefficient",
+    "getCollisionResponseCoefficient","setFlag","getFlag","getScene","getMaxParticles","getKernelRadiusMultiplier",
+    "getMotionLimitMultiplier","getCollisionDistanceMultiplier","getPacketSizeMultiplier","getRestParticlesPerMeter",
+    "getRestDensity","getRestParticleDistance","getParticleMass","setGroup","getGroup","setGroupsMask","getGroupsMask",
+    "getWorldBounds","loadFromDesc","saveToDesc","setName","getName","getCompartment" };
+const FluidSlots kF264 = {3,12,14,16,NONE,NONE,NONE,17,19,21,NONE,23,NONE,25,NONE,27,29,31,NONE,NONE,33,35,NONE,NONE,38,40,42,43,44,45,46,47,48,52,54,59,NONE,61,g_names264};
 void names273() {
     static const char* const screen[4]={"createScreenSurfaceMesh","releaseScreenSurfaceMesh","getNbScreenSurfaceMeshes","getScreenSurfaceMeshes"};
     unsigned n=0;
@@ -175,7 +194,7 @@ bool snapshot_ok() { return (L->list && L->getters && L->snapshot) || g_unchecke
 
 // The census's own calls go to the original methods, so the counts are the game's alone.
 void* fslot(void* fluid,unsigned slot) { void** vt=*(void***)fluid; return vt==g_fluid_vt && slot<g_fluid_slots?ux_census_orig[slot]:vt[slot]; }
-template<class R,class... A> R fcall(void* fluid,unsigned slot,A... a) { return ((R(__thiscall*)(void*,A...))fslot(fluid,slot))(fluid,a...); }
+template<class R,class... A> R fcall(void* fluid,unsigned slot,A... a) { if (slot==NONE) return R{}; return ((R(__thiscall*)(void*,A...))fslot(fluid,slot))(fluid,a...); }   // NONE: this version has no such method
 // 0 where the version has no such setting, or where the core keeps none and returns whatever is in the register (seen: static
 // friction on 2.8.3.37 gives 3e-29).
 float ffloat(void* fluid,unsigned slot) { if (slot==NONE) return 0; const float v=fcall<float>(fluid,slot); return v>1e-6f && v<1e6f?v:0; }
@@ -202,19 +221,36 @@ void install_thunks(void* fluid) {
     g_fluid_vt=vt; g_fluid_slots=n;                               // from here our own calls skip the counters
     for (unsigned k=0;k<n;++k) vt[k]=kThunks[k];
     if (g_trace) trace_wrap(vt);
-    if (g_no_particles) { if (F==&kF273) vt[9]=(void*)census_drop_9; else vt[5]=(void*)census_drop_5; logf_("census: *** NO-PARTICLES EXPERIMENT: addParticles adds nothing (timing only) ***"); }
+    if (g_no_particles) { if (F==&kF273 || F==&kF264) vt[9]=(void*)census_drop_9; else vt[5]=(void*)census_drop_5; logf_("census: *** NO-PARTICLES EXPERIMENT: addParticles adds nothing (timing only) ***"); }
     VirtualProtect(vt,n*sizeof(void*),old,&old);
     logf_("census: counting calls of %u NxFluid methods (table at core+0x%X)",n,(unsigned)((char*)vt-(char*)core));
 }
 
 unsigned read_flags(void* f) { unsigned v=0; for (unsigned b=0;b<7;++b) if (fcall<int>(f,F->flag,1u<<b)!=0) v|=1u<<b; return v; }
+// 2.6.4's NxParticleData and NxParticleIdData begin with the buffer's capacity (maxParticles, maxIds) and NxParticleData has no
+// collision normals: 60 and 20 bytes, at NxFluidDesc+0xA0, +0xDC and +0xF0 (the flags follow at +0x104, as MarkPremier's shim
+// dump shows). The getters return them by value, so they are read in their own layout and handed on in 2.8's.
+struct PD264 { uint32_t max; uint32_t* count; float *pos,*vel,*life,*density; uint32_t *id,*flags; uint32_t pos_stride,vel_stride,life_stride,density_stride,id_stride,flags_stride; const char* name; };
+struct IDD264 { uint32_t max; uint32_t* count; uint32_t* ids; uint32_t stride; const char* name; };
+static_assert(sizeof(PD264)==60 && sizeof(IDD264)==20,"2.6.4 buffer descriptions");
+PD write_of(void* f) {
+    PD d{}; if (F!=&kF264) { fcall<PD*>(f,F->write,&d); return d; }
+    PD264 s{}; fcall<PD264*>(f,F->write,&s);
+    d.count=s.count; d.pos=s.pos; d.vel=s.vel; d.life=s.life; d.density=s.density; d.id=s.id; d.flags=s.flags; d.normal=nullptr;
+    d.pos_stride=s.pos_stride; d.vel_stride=s.vel_stride; d.life_stride=s.life_stride; d.density_stride=s.density_stride; d.id_stride=s.id_stride;
+    d.flags_stride=s.flags_stride; d.normal_stride=0; d.name=s.name; return d;
+}
+IDD ids_of(void* f,unsigned slot) {
+    IDD d{}; if (F!=&kF264) { fcall<IDD*>(f,slot,&d); return d; }
+    IDD264 s{}; fcall<IDD264*>(f,slot,&s); d.count=s.count; d.ids=s.ids; d.stride=s.stride; d.name=s.name; return d;
+}
 unsigned outputs_of(const PD& d) { return (d.pos?1u:0)|(d.vel?2u:0)|(d.life?4u:0)|(d.density?8u:0)|(d.id?16u:0)|(d.flags?32u:0)|(d.normal?64u:0); }
 
 unsigned type_of(void* f) {
     Key k; memset(&k,0,sizeof(k)); PD pd{}; char name[40]={0}; unsigned limit=0; bool packets=false,created=false,deleted=false;
     if (getters_ok()) {
         g_where="reading a fluid's settings";
-        fcall<PD*>(f,F->write,&pd);
+        pd=write_of(f);
         k.max_particles=fcall<unsigned>(f,F->max); k.method=fcall<unsigned>(f,F->method); k.collision=fcall<unsigned>(f,F->collision); k.flags=read_flags(f);
         k.packet_mult=fcall<unsigned>(f,F->packet_mult); k.group=fcall<unsigned>(f,F->group)&0xFFFF; k.outputs=outputs_of(pd); k.reserve=fcall<unsigned>(f,F->reserve);
         k.rest_ppm=fcall<float>(f,F->rest_ppm); k.rest_density=fcall<float>(f,F->rest_density); k.kernel=fcall<float>(f,F->kernel); k.motion=fcall<float>(f,F->motion);
@@ -224,7 +260,7 @@ unsigned type_of(void* f) {
         k.rest_static=fcall<float>(f,F->rest_static); k.dfric_static=fcall<float>(f,F->dfric_static); k.rest_dyn=fcall<float>(f,F->rest_dyn); k.dfric_dyn=fcall<float>(f,F->dfric_dyn);
         limit=F->limit==NONE?k.max_particles:fcall<unsigned>(f,F->limit);
         PKD pk{}; fcall<PKD*>(f,F->packets,&pk); packets=pk.packets!=nullptr;
-        IDD ids{}; fcall<IDD*>(f,F->created,&ids); created=ids.ids!=nullptr; IDD del{}; fcall<IDD*>(f,F->deleted,&del); deleted=del.ids!=nullptr;
+        IDD ids=ids_of(f,F->created); created=ids.ids!=nullptr; IDD del=ids_of(f,F->deleted); deleted=del.ids!=nullptr;
         const char* nm=fcall<const char*>(f,F->name); if (nm && !IsBadStringPtrA(nm,sizeof(name)-1)) strncpy(name,nm,sizeof(name)-1);
         g_where="";
     }
@@ -298,7 +334,7 @@ void snapshot(void* scene,SceneRec& s,unsigned total) {
         const unsigned nf=call<unsigned>(scene,L->nb_fluids); void** list=nf?call<void**>(scene,L->fluids):nullptr;
         V3 g{0,0,0}; call<void>(scene,L->sl.scene_gravity,&g);
         for (unsigned i=0;i<nf && list;++i) {
-            Item it; fcall<PD*>(list[i],F->write,&it.pd); it.n=it.pd.count?*it.pd.count:0; if (!it.n || !it.pd.pos) continue;
+            Item it; it.pd=write_of(list[i]); it.n=it.pd.count?*it.pd.count:0; if (!it.n || !it.pd.pos) continue;
             it.cfg=read_config(list[i],g); it.limit=F->limit==NONE?it.cfg.max_particles:fcall<unsigned>(list[i],F->limit); if (it.n>it.cfg.max_particles) continue;
             load[it.cfg.group]+=it.n; items.push_back(it);
         }
@@ -433,7 +469,7 @@ void after_fetch(void* scene) {
             l->last_fetch=fetch;
             if (!getters_ok()) continue;
             g_where="reading a fluid's particle count";
-            Type& ty=g_types[l->type]; PD pd{}; fcall<PD*>(f,F->write,&pd);
+            Type& ty=g_types[l->type]; PD pd=write_of(f);
             const unsigned n=pd.count?*pd.count:0; if (n>ty.key.max_particles) continue;
             total+=n; if (n>l->peak) l->peak=n; if (n>ty.peak_particles) ty.peak_particles=n; ty.particle_sum+=n; ++ty.samples;
             if (fetch%16==(unsigned)(l-g_live)%16) {
@@ -510,6 +546,19 @@ bool layout(unsigned ver,unsigned game) {
         l.list=l.getters=l.shapes=l.meshes=true;
         return true;
     }
+    else if (ver>>8==0x020604) {
+        // Read from the 2.6.4 core's RTTI vtables (NpScene 116 entries, NpActor 94, the shapes 39 to 44), 28 Dec 2026: createFluid 90,
+        // releaseFluid 91, getNbFluids 92, getFluids 93, simulate 104 and fetchResults 106 (as MarkPremier's shim README has them);
+        // getGravity 5, getGroupCollisionFlag 24, getNbActors 37, getActors 38, getTiming 57. NxActor: getNbShapes 19, getShapes 20
+        // as in 2.8, readActorFlag 25, isDynamic 26. NxShape: the 2.8 numbers up to getType (23); each shape class's own methods
+        // sit four lower than in 2.8. Not yet confirmed by a census run; groups masks not read.
+        l.name="2.6.4 (CellFactor)"; l.fetch=106; l.nb_fluids=92; l.fluids=93; l.f=&kF264;
+        l.sl.masks=false; l.sl.scene_gravity=5; l.sl.scene_group_flag=24; l.sl.scene_nb_actors=37; l.sl.scene_actors=38; l.sl.scene_timing=57;
+        l.sl.actor_flag=25; l.sl.actor_dynamic=26;
+        l.sl.sphere_radius=36; l.sl.box_dims=36; l.sl.plane=37; l.sl.capsule_radius=37; l.sl.capsule_height=39; l.sl.mesh=37; l.sl.convex=37;
+        l.list=l.getters=l.shapes=l.meshes=l.convexes=true;
+        return true;
+    }
     else return false;
     l.list=l.getters=l.shapes=l.meshes=l.convexes=l.snapshot=true;
     l.forces=ver>=0x02080400;                                     // the test can build a force field only where the 2.8.4 headers' descriptors fit: not on 2.8.3 or older
@@ -547,7 +596,7 @@ static void tick() {                                             // the fps thre
     const unsigned sec=(GetTickCount()-g_started)/1000; if (sec<g_seconds_n || sec>=kSeconds || !g_ctl) return;
     unsigned alive=0; const DWORD t=GetTickCount();
     for (unsigned i=0;i<g_scenes_n;++i) if (t-g_scenes[i].last_fetch<2000) alive+=g_scenes[i].particles_now;   // a scene the game released keeps its last count
-    const Second now={g_ctl->frames_total,alive,(unsigned)ux_census_calls[F==&kF273?9:5]};
+    const Second now={g_ctl->frames_total,alive,(unsigned)ux_census_calls[F==&kF273 || F==&kF264?9:5]};
     while (g_seconds_n<=sec) g_seconds[g_seconds_n++]=now;
 }
 

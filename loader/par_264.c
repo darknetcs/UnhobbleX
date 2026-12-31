@@ -160,9 +160,11 @@ static void __fastcall hook_defer(void* self, void* edx, void* a1, void* a2, voi
     d->weight = d->units * d->mult;
 }
 
+volatile long par264_stage_calls;                            // every collision stage the core ran (par_264_fluid.cpp's disable test reads it)
 void __cdecl par264_begin(void* ret)
 {
     Queue* q = &t_q; ParCtl* ctl = g_ctl;
+    _InterlockedIncrement(&par264_stage_calls);
     q->ret = ret; q->passthrough = 0; q->n = 0; q->active = 0; q->off = !ctl->enabled;
     g_conv_skip_on = g_conv_skip_cfg && ctl->enabled;          // Off = the original code, skip included
     QueryPerformanceCounter(&q->start);
