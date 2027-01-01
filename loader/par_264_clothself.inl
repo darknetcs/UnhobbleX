@@ -1,6 +1,6 @@
 // par_264_clothself.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the cloths' self-collision, with exactly the
-// original results. Included by par_264_cloth.inl, inside its namespace. "clothself" in par_264_fluid.txt turns it on (live, read every
-// 2 s); "clothself N" checks every Nth pass against the core's own loop (default 64, 0 = never).
+// original results. Included by par_264_cloth.inl, inside its namespace. On while UnhobbleX is on (g_self_req); "check N" in
+// par_264_debug.txt compares every Nth pass with the core's own loop.
 //
 // Why: once the contact phase ran on all threads, this was the largest single function on the physics thread (17% of the samples in the
 // core, 31 Dec).
@@ -23,7 +23,7 @@
 // less than 1 part in a million, in any x87 precision: the margin is a hundred times wider. Every other pair - also any with a NaN - goes, in the
 // original order, to the core's own code: a copy of 110506..110977, run for that one pair on the core's own stack frame, which makes the
 // real tests and the real changes. A pair passed on needlessly costs time but changes nothing; so the result is the original's.
-// Every Nth pass is worked out first with SSE, put back, and then run by a copy of the core's whole loop (that result is kept); the entry
+// With "check N" every Nth pass is worked out first with SSE, put back, and then run by a copy of the core's whole loop (that result is kept); the entry
 // arrays are compared byte for byte. A difference turns this off for the session.
 enum : unsigned { RVA_SELF=0x1104A1, RVA_SELF_LOOP=0x1104A9, RVA_SELF_AFTER=0x1109A9, RVA_PAIR=0x110506, RVA_PAIR_END=0x110978, RVA_PAIR_SQRT=0x110727,
     C_ENTRIES=0x2AC, C_ENTRIES_END=0x2B0, E_BYTES=0x30, E_VEL=0x4, E_POS=0x10, E_REST=0x1C, E_FLAGS=0x2C,
@@ -31,7 +31,7 @@ enum : unsigned { RVA_SELF=0x1104A1, RVA_SELF_LOOP=0x1104A9, RVA_SELF_AFTER=0x11
 static const unsigned char kSelfSig[12]={0xC7,0x44,0x24,0x14,0,0,0,0,0x8B,0x4C,0x24,0x14};   // mov dword [esp+14h],0 / mov ecx,[esp+14h]
 static const unsigned char kSelfAfterSig[6]={0x8B,0x93,0xAC,0x02,0,0};                       // mov edx,[ebx+2ACh]
 
-volatile LONG g_self_req, g_self_every=DEFAULT_CHECK_EVERY; bool g_self_dead, g_self_hooked; unsigned g_self_k; unsigned short g_self_cw;
+volatile LONG g_self_req, g_self_every; bool g_self_dead, g_self_hooked; unsigned g_self_k; unsigned short g_self_cw;
 unsigned char* g_self_pair; unsigned char* g_self_all;       // the copies of the core's code
 void* g_self_loop; void* g_self_after;
 struct SelfStats { unsigned passes,orig,checks,bad,max_bucket; unsigned long long pairs,cand,hits; double us,chk_us,chk_core_us; };
@@ -204,7 +204,7 @@ int __cdecl self_c(void* orig_esp,void* cloth) {
 }
 void self_log(double s) {
     SelfStats& t=g_ss;
-    if (t.passes || (t.orig && g_self_req)) {
+    if (g_stats && (t.passes || (t.orig && g_self_req))) {
         logf_("par/264 cloth self-collision: %u passes, %.1f ms/s; %.0f pairs a pass (largest bucket %u particles), %.1f passed to the core's code, %.1f hits; %u passes left to the core",
               t.passes,t.us/1000.0/s,t.passes?(double)t.pairs/t.passes:0.0,t.max_bucket,t.passes?(double)t.cand/t.passes:0.0,t.passes?(double)t.hits/t.passes:0.0,t.orig);
         if (t.checks || g_self_checks_run) logf_("par/264 cloth self-collision: CHECK: %u passes compared byte for byte with the core's loop, %u differ (whole run: %llu compared, %llu differ); there %.3f ms a pass, the core's loop %.3f ms%s",
@@ -231,6 +231,6 @@ void self_install() {
     LONG64 nv; memcpy(&nv,nb,8);
     g_self_hooked=InterlockedCompareExchange64((volatile LONG64*)p,nv,cur)==cur;
     VirtualProtect(p,8,old,&old); FlushInstructionCache(GetCurrentProcess(),p,8);
-    logf_(g_self_hooked?"par/264 cloth self-collision: pair loop hooked (core+%X; the original loop runs unless \"clothself\" is set)":"par/264 cloth self-collision: could not hook the pair loop (core+%X) - off",RVA_SELF);
+    logf_(g_self_hooked?"par/264 cloth self-collision: pair loop hooked (core+%X)":"par/264 cloth self-collision: could not hook the pair loop (core+%X) - off",RVA_SELF);
 }
 

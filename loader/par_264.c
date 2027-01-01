@@ -136,7 +136,7 @@ static unsigned cost_slot(const unsigned char* rec)
 #define RVA_CONV_SITE2  0x1E6480        // in 1E6470 (convex shape)
 #define RVA_CONV_K2     0x27F680
 #include "par_264_conv.h"
-static int g_conv_skip_cfg;             // installed (0 in the serial half of a check-mode step: the original without the skip is the reference)
+int par264_conv_skip;                   // installed (par_264_fluid.cpp: "no-skip" clears it; 0 in the serial half of a check-mode step: the original without the skip is the reference)
 
 // ------------------------------------------------------------------------------------------------ queue
 static void __fastcall hook_defer(void* self, void* edx, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6,
@@ -160,13 +160,11 @@ static void __fastcall hook_defer(void* self, void* edx, void* a1, void* a2, voi
     d->weight = d->units * d->mult;
 }
 
-volatile long par264_stage_calls;                            // every collision stage the core ran (par_264_fluid.cpp's disable test reads it)
 void __cdecl par264_begin(void* ret)
 {
     Queue* q = &t_q; ParCtl* ctl = g_ctl;
-    _InterlockedIncrement(&par264_stage_calls);
     q->ret = ret; q->passthrough = 0; q->n = 0; q->active = 0; q->off = !ctl->enabled;
-    g_conv_skip_on = g_conv_skip_cfg && ctl->enabled;          // Off = the original code, skip included
+    g_conv_skip_on = par264_conv_skip && ctl->enabled;          // Off = the original code, skip included
     QueryPerformanceCounter(&q->start);
     ctl->heartbeat++;
     int want = ctl->enabled ? ctl->threads : 1;
@@ -366,8 +364,10 @@ static __declspec(naked) void thunk_stage(void)
     }
 }
 
+extern void par_264_parts_report(void);                  // par_264_fluid.cpp
 void par_264_report(void)
 {
+    par_264_parts_report();
     if (g_calls_par || g_calls_ser || g_calls_busy || g_calls_small || g_calls_overlap)
         logf_("par/264: collision stage calls parallel %ld, small %ld, off %ld, busy-fallback %ld, overlap-fallback %ld; check ok %ld, mismatch %ld",
               g_calls_par, g_calls_small, g_calls_ser, g_calls_busy, g_calls_overlap, g_check_ok, g_check_bad);
@@ -403,16 +403,14 @@ int par_264_install(unsigned char* base, const char* dir)
     retarget(base, RVA_STAGE_SITE, (void*)thunk_stage);
     {   // the convex test's exact pre-check (conv_skip): sub esp,5Ch / fld [1027FB98] / mov edx,[esp+60h]
         static const unsigned char sig_conv[] = { 0x83, 0xEC, 0x5C, 0xD9, 0x05 }, sig_conv2[] = { 0x8B, 0x54, 0x24, 0x60 };   // the constant's address is relocated
-        // tested offline against the original (tools/par_264_conv_test.c); for now only with par_264_skip.txt next to the loader
-        char p[MAX_PATH * 2]; snprintf(p, sizeof(p), "%spar_264_skip.txt", dir);
-        if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) ;
-        else if (!memcmp(base + RVA_CONV, sig_conv, sizeof(sig_conv)) && *(unsigned*)(base + RVA_CONV + 5) == (unsigned)(uintptr_t)(base + 0x27FB98) &&
+        // tested offline against the original (par_264_conv_test.c); "no-skip" in par_264_debug.txt leaves it out
+        if (!memcmp(base + RVA_CONV, sig_conv, sizeof(sig_conv)) && *(unsigned*)(base + RVA_CONV + 5) == (unsigned)(uintptr_t)(base + 0x27FB98) &&
                  !memcmp(base + RVA_CONV + 9, sig_conv2, sizeof(sig_conv2)) && site_is(base, RVA_CONV_SITE1, RVA_CONV) && site_is(base, RVA_CONV_SITE2, RVA_CONV)) {
-            g_conv = base + RVA_CONV; g_conv_k2 = *(const double*)(base + RVA_CONV_K2); g_conv_skip_cfg = 1;
+            g_conv = base + RVA_CONV; g_conv_k2 = *(const double*)(base + RVA_CONV_K2); par264_conv_skip = 1;
             retarget(base, RVA_CONV_SITE1, (void*)conv_skip); retarget(base, RVA_CONV_SITE2, (void*)conv_skip);
             logf_("par/264: exact convex pre-check installed (core+0x%X, called from core+0x%X and core+0x%X)", RVA_CONV, RVA_CONV_SITE1, RVA_CONV_SITE2);
         } else logf_("par/264: convex test signature mismatch - pre-check not installed");
     }
-    logf_("par/264: EXPERIMENTAL collision-stage hook installed (stage core+0x%X, per packet core+0x%X)%s", RVA_STAGE, RVA_PKT, g_check ? ", CHECK MODE" : "");
+    logf_("par/264: collision-stage hook installed (stage core+0x%X, per packet core+0x%X)%s", RVA_STAGE, RVA_PKT, g_check ? ", CHECK MODE" : "");
     return 1;
 }

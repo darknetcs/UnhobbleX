@@ -637,6 +637,7 @@ int ovl_popup_lines(const OvlPopup* p, OvlLine* out, int max)
         add_line(&s, OVL_LINE_FEATURE, "THREADED CPU " OVL_ENGINE_NAME ": %d THREADS", p->threads);
         add_line(&s, OVL_LINE_FEATURE, OVL_EXACT_DETAIL);
         if (p->game == OVL_GAME_BL2) add_line(&s, OVL_LINE_FEATURE, "FLUID COLLISION + SPH PASSES THREADED");
+        else if (p->game == OVL_GAME_CELLFACTOR) add_line(&s, OVL_LINE_FEATURE, "CLOTH + FLUID COLLISION THREADED");
         else add_line(&s, OVL_LINE_FEATURE, "SUPPORTED WORKLOADS RUN IN PARALLEL");
         break;
     case 2:
@@ -682,6 +683,13 @@ int ovl_popup_lines(const OvlPopup* p, OvlLine* out, int max)
             else add_line(&s, OVL_LINE_FEATURE, "REDUCED CLOTH SOLVER EFFORT");
             add_line(&s, OVL_LINE_FEATURE, "LOWER CLOTH UPDATE RATE WHEN POSSIBLE");
             add_line(&s, OVL_LINE_NOTE, "PHYSICS-DEPENDENT GAMEPLAY CAN CHANGE");
+            break;
+        case OVL_GAME_CELLFACTOR:
+            add_line(&s, OVL_LINE_FEATURE, "CLOTH AS IN UNHOBBLEX, EXACT");
+            if (p->fx_state & OVL_FXS_STOPPED) add_line(&s, OVL_LINE_WARN, "OWN FLUID STOPPED: PHYSX RUNS IT");
+            else if (p->fx_ours_n) { add_line(&s, OVL_LINE_FEATURE, "OWN FLUID: %u PARTICLES", p->fx_ours > 999999u ? 999999u : p->fx_ours);
+                                     add_line(&s, OVL_LINE_NOTE, "IT CAN LOOK A LITTLE DIFFERENT"); }
+            else add_line(&s, OVL_LINE_FEATURE, "NO FLUID FOR IT HERE: PHYSX RUNS ALL");
             break;
         default:
             add_line(&s, OVL_LINE_FEATURE, "EXPERIMENTAL EFFECTS AND OPTIMIZATIONS");

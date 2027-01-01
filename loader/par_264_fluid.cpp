@@ -1,15 +1,19 @@
-// par_264_fluid.cpp - CellFactor: Revolution (PhysX 2.6.4): step 1a of UnhobbleX's own fluid for this game, a read-only emitter observer.
+// par_264_fluid.cpp - CellFactor: Revolution (PhysX 2.6.4): installs this game's parts and lets them follow the mode.
 //
-// par_264_fluid.txt next to the loader turns it on. It wraps NxScene::fetchResults (slot 106 of the 2.6.4 core) and, after each
-// completed fetch, on the game's own thread, reads every fluid's emitters through their getters and logs each change: position,
-// orientation, size, randomness, speed, rate, lifetime, flags, shape, type and frame shape, and once a second the fluid's particle count. Nothing is
-// written into the simulation. What it shows (how the silo trap's bursts are made) decides how our fluid's emitter driver works.
-// The line "disable-test" in the file adds one experiment that is not read-only: 60 s after the first fluid appears, it is switched
-// off with NxFluid::setFlag(NX_FF_ENABLED, false) (slot 39) for 10 s, logging its particle count and the collision stage's calls
-// every 100 ms, and then on again. It shows whether a disabled 2.6.4 fluid costs anything and leaves the game's buffer alone.
-// The line "off" is a DIAGNOSTIC ONLY, never meant to ship (UnhobbleX does not remove effects): every fluid is switched off as
-// soon as it appears and stays off, its particles removed (removeAllParticles, slot 10) and the game's particle count set to 0,
-// so a frame-rate run shows the most any fluid speed-up could gain and whether anything visible goes missing.
+//   Original PhysX   the core's own code: every patched loop runs its original instructions, the core simulates every fluid
+//   UnhobbleX        exact parts only: the cloths' contacts, solver and self-collision and the core's square root (par_264_cloth.inl and
+//                    the files it includes), with the threaded fluid collision of par_264.c
+//   UnhobbleX+       the same, and UnhobbleX's own fluid for fluids without particle interaction (par_264_ownfluid.inl): NOT the PhysX
+//                    solver, it can look different. Only Eastern Weapons has such a fluid; on the other maps it is as UnhobbleX
+//
+// Once the game has a scene, NxScene::fetchResults (slot 106 of the 2.6.4 core) is wrapped. After each completed fetch, on the game's own
+// thread, with the core's physics thread idle, the parts are installed (once) and given the mode; a change holds from the next step on.
+// par_enhanced.txt next to the loader starts the game in UnhobbleX+, as for the other games.
+//
+// For finding problems: par_264_debug.txt next to the loader, one word a line, read at the start:
+//   no-contacts, no-solver, no-selfcollision, no-sqrt, no-skip (the fluid's convex pre-check), no-fluid   leave that part to the core
+//   check [N]      compare every Nth (64th) cloth step and self-collision pass with the original, byte for byte
+//   stats          a few log lines every 5 s;   prof, sample   the two profilers (read-only)
 //
 // The 2.6.4 method numbers: NxScene getNbFluids 92 / getFluids 93, fetchResults 106; NxFluid getNbEmitters 3 / getEmitters 4,
 // getParticlesWriteData 12; NxFluidEmitter as in MarkPremier/Cellfactor-PhysX-Fix slots264.h (MIT): getGlobalPositionVal 6,
@@ -33,7 +37,7 @@
 #include "ux_scene_link.h"
 extern "C" {
 #include "par_ctl.h"
-extern volatile long par264_stage_calls;
+extern int par264_conv_skip;                                      // par_264.c: the exact convex pre-check
 void logf_(const char*, ...);
 void* par_sdk(void);
 unsigned par_sdk_version(void);
@@ -93,14 +97,9 @@ static_assert(sizeof(PD264)==60,"2.6.4 NxParticleData");
 struct EmState {
     Mat34 pose; float dx,dy,rand_angle,speed,rate,life; V3 rand_pos; unsigned flags,shape,type; void* frame;
 };
-struct EmRec { void* em; EmState last; bool seen; unsigned changes; };
-struct FlRec { void* fluid; unsigned last_count; DWORD last_log; bool off; };
-EmRec g_em[32]; unsigned g_em_n;
-FlRec g_fl[8]; unsigned g_fl_n;
 typedef int (__fastcall* FetchFn)(void*,void*,int,int,unsigned*);
-FetchFn g_orig_fetch; volatile LONG g_state; unsigned g_lines; DWORD g_started;
-const unsigned kMaxLines=4000;
-bool g_off_all; bool g_disable_test; int g_test_phase; DWORD g_first_fluid,g_test_t0,g_test_last; void* g_test_fluid;   // 0 waiting, 1 off, 2 done
+FetchFn g_orig_fetch; volatile LONG g_state;                       // 0 waiting for the game's scene, 1 installed, 2 off
+bool g_stats;                                                     // "stats": the 5 s log lines
 
 EmState read_em(void* e) {
     EmState s; memset(&s,0,sizeof(s));
@@ -116,78 +115,8 @@ EmState read_em(void* e) {
     s.frame=vcall<void*>(e,EM_FRAME);
     return s;
 }
-bool moved(const EmState& a,const EmState& b) {
-    float d=fabsf(a.pose.t.x-b.pose.t.x)+fabsf(a.pose.t.y-b.pose.t.y)+fabsf(a.pose.t.z-b.pose.t.z);
-    for (int i=0;i<9;++i) d+=fabsf(a.pose.m[i]-b.pose.m[i]);
-    return d>0.01f;
-}
-bool differs(const EmState& a,const EmState& b) {
-    return moved(a,b) || a.dx!=b.dx || a.dy!=b.dy || a.rand_angle!=b.rand_angle || a.speed!=b.speed || a.rate!=b.rate || a.life!=b.life ||
-           a.rand_pos.x!=b.rand_pos.x || a.rand_pos.y!=b.rand_pos.y || a.rand_pos.z!=b.rand_pos.z || a.flags!=b.flags || a.shape!=b.shape ||
-           a.type!=b.type || a.frame!=b.frame;
-}
-void log_em(unsigned i,const EmState& s,const char* why) {
-    if (g_lines>=kMaxLines) return; ++g_lines;
-    const float* m=s.pose.m;
-    logf_("par/264 fluid: emitter %u %s: pos (%.2f %.2f %.2f) axes (%.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f) size %.3f x %.3f, random pos (%.3f %.3f %.3f) angle %.3f, speed %.3f, rate %.2f, life %.2f, flags 0x%X, shape bits 0x%X, type bits 0x%X, frame shape %p",
-          i,why,s.pose.t.x,s.pose.t.y,s.pose.t.z,m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],s.dx,s.dy,s.rand_pos.x,s.rand_pos.y,s.rand_pos.z,s.rand_angle,
-          s.speed,s.rate,s.life,s.flags,s.shape,s.type,s.frame);
-}
 #include "par_264_ownfluid.inl"
-void disable_test(void* f);
-void observe(void* scene) {
-    const unsigned nf=vcall<unsigned>(scene,SCENE_NB_FLUIDS); if (!nf || nf>8) return;
-    void** fl=vcall<void**>(scene,SCENE_FLUIDS); if (!fl) return;
-    const DWORD now=GetTickCount();
-    for (unsigned k=0;k<nf;++k) {
-        void* f=fl[k]; if (!f) continue;
-        FlRec* r=nullptr; for (unsigned i=0;i<g_fl_n;++i) if (g_fl[i].fluid==f) r=&g_fl[i];
-        if (!r && g_fl_n<8) { r=&g_fl[g_fl_n++]; r->fluid=f; r->last_count=~0u; r->last_log=0; r->off=false; if (!g_first_fluid) g_first_fluid=now; if (g_lines<kMaxLines) { ++g_lines; logf_("par/264 fluid: fluid %p seen in scene %p",f,scene); } }
-        if (r && g_off_all && !r->off) {
-            r->off=true;
-            vcall<void>(f,FLUID_SET_FLAG,(unsigned)FF_ENABLED,false); vcall<void>(f,FLUID_REMOVE_ALL);
-            PD264 pd; memset(&pd,0,sizeof(pd)); vcall<PD264*>(f,FLUID_WRITE,&pd); if (pd.count) *pd.count=0;
-            logf_("par/264 fluid: DIAGNOSTIC: fluid %p switched off for good and cleared (getFlag ENABLED now %d)",f,vcall<int>(f,FLUID_GET_FLAG,(unsigned)FF_ENABLED)&0xFF);
-        }
-        if (!g_off_all && g_disable_test && g_test_phase<2 && (g_test_phase==0 ? k==0 : f==g_test_fluid)) disable_test(f);
-        if (r && now-r->last_log>=1000) {
-            PD264 pd; memset(&pd,0,sizeof(pd)); vcall<PD264*>(f,FLUID_WRITE,&pd);
-            const unsigned n=pd.count?*pd.count:0;
-            if (n!=r->last_count && g_lines<kMaxLines) { ++g_lines; logf_("par/264 fluid: fluid %p has %u particles",f,n); }
-            r->last_count=n; r->last_log=now;
-        }
-        const unsigned ne=vcall<unsigned>(f,FLUID_NB_EMITTERS); if (ne>32) continue;
-        void** em=vcall<void**>(f,FLUID_EMITTERS); if (!em) continue;
-        for (unsigned j=0;j<ne;++j) {
-            void* e=em[j]; if (!e) continue;
-            EmRec* x=nullptr; unsigned idx=0; for (unsigned i=0;i<g_em_n;++i) if (g_em[i].em==e) { x=&g_em[i]; idx=i; }
-            if (!x) { if (g_em_n>=32) continue; idx=g_em_n; x=&g_em[g_em_n++]; x->em=e; x->seen=false; x->changes=0; }
-            const EmState s=read_em(e);
-            if (!x->seen) { log_em(idx,s,"new"); x->seen=true; x->last=s; }
-            else if (differs(s,x->last)) { ++x->changes; log_em(idx,s,moved(s,x->last)?"moved/changed":"changed"); x->last=s; }
-        }
-    }
-}
-void disable_test(void* f) {
-    const DWORD now=GetTickCount();
-    if (g_test_phase==0) {
-        if (now-g_first_fluid<60000) return;
-        g_test_fluid=f; vcall<void>(f,FLUID_SET_FLAG,(unsigned)FF_ENABLED,false); g_test_phase=1; g_test_t0=g_test_last=now;
-        logf_("par/264 fluid: TEST: fluid %p switched off (getFlag ENABLED now %d)",f,vcall<int>(f,FLUID_GET_FLAG,(unsigned)FF_ENABLED)&0xFF);
-        return;
-    }
-    if (g_test_phase!=1 || f!=g_test_fluid) return;
-    if (now-g_test_last>=100) {
-        PD264 pd; memset(&pd,0,sizeof(pd)); vcall<PD264*>(f,FLUID_WRITE,&pd);
-        logf_("par/264 fluid: TEST: %5lu ms off: %u particles in the game's buffer, collision stage calls so far %ld",now-g_test_t0,pd.count?*pd.count:0,par264_stage_calls);
-        g_test_last=now;
-    }
-    if (now-g_test_t0>=10000) {
-        vcall<void>(f,FLUID_SET_FLAG,(unsigned)FF_ENABLED,true); g_test_phase=2;
-        logf_("par/264 fluid: TEST: fluid %p switched on again (getFlag ENABLED now %d)",f,vcall<int>(f,FLUID_GET_FLAG,(unsigned)FF_ENABLED)&0xFF);
-    }
-}
-// "prof" in par_264_fluid.txt: PhysX's own profiler, read-only. Every 5 s, after a completed fetch on the game's thread (the
+// "prof" in par_264_debug.txt: PhysX's own profiler, read-only. Every 5 s, after a completed fetch on the game's thread (the
 // documented place), NxScene::readProfileData(true) (slot 108 of the 2.6.4 core: pops its one argument and returns the scene's
 // NxProfileData {vtable, zone count, zones}, read from the core's code 30 Dec 2026) and the 15 zones with the most self time go to
 // the log, per scene, in ms per second. The zone record is checked before it is trusted: 24 bytes {name, calls, hierarchical us,
@@ -231,23 +160,39 @@ void prof_guarded(void* scene) {
 #include "par_264_sample.inl"
 #include "par_264_cloth.inl"
 char g_loader_dir[MAX_PATH];
-void reenable() {
-    __try { vcall<void>(g_test_fluid,FLUID_SET_FLAG,(unsigned)FF_ENABLED,true); logf_("par/264 fluid: TEST: fluid %p switched on again after the observer stopped",g_test_fluid); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { logf_("par/264 fluid: TEST: could not switch fluid %p on again",g_test_fluid); }
-}
-void guarded(void* scene) {
-    __try { if (g_state==1) observe(scene); }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_state=2;
-        if (GetExceptionCode()==0xE0264001) logf_("par/264 fluid: method %ld popped %ld arguments, not the number passed - observer off, nothing was harmed",g_bad_slot/100,g_bad_slot%100);
-        else logf_("par/264 fluid: exception %08lX while reading the fluids - observer off",GetExceptionCode());
-
-        if (g_test_phase==1 && g_test_fluid) { g_test_phase=2; reenable(); }
+struct Debug { bool contacts=true,solver=true,self=true,sqrt=true,fluid=true; LONG every=0; } g_dbg;
+void read_debug(const char* dir) {
+    char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_debug.txt",dir); FILE* fp=fopen(p,"r"); if (!fp) return;
+    char line[64],got[256]; size_t n=0; got[0]=0;
+    while (fgets(line,sizeof(line),fp)) {
+        line[strcspn(line,"\r\n")]=0; long k=64; bool known=true;
+        if (!strcmp(line,"no-contacts")) g_dbg.contacts=false; else if (!strcmp(line,"no-solver")) g_dbg.solver=false;
+        else if (!strcmp(line,"no-selfcollision")) g_dbg.self=false; else if (!strcmp(line,"no-sqrt")) g_dbg.sqrt=false;
+        else if (!strcmp(line,"no-skip")) par264_conv_skip=0; else if (!strcmp(line,"no-fluid")) g_dbg.fluid=false; else if (!strcmp(line,"stats")) g_stats=true;
+        else if (!strcmp(line,"prof")) g_prof=true; else if (!strcmp(line,"sample")) samp::g_on=true;
+        else if (!strncmp(line,"check",5) && (!line[5] || (sscanf(line+5," %ld",&k)==1 && k>0 && k<=1000000))) g_dbg.every=k;
+        else known=false;
+        if (line[0] && n+strlen(line)+12<sizeof(got)) n+=snprintf(got+n,sizeof(got)-n,known?" %s":" (unknown: %s)",line);
     }
+    fclose(fp); logf_("par/264: par_264_debug.txt:%s",got);
+}
+// After every completed fetch: the parts that the selected mode and par_264_debug.txt ask for. Off = the core's own loops.
+void follow_mode() {
+    const int level=par_ctl_mode_level(g_ctl); const bool on=level==1 || level==2;
+    cloth::g_check_every=cloth::g_self_every=cloth::g_solve_every=g_dbg.every;
+    cloth::g_fast_req=on && g_dbg.contacts; cloth::g_solve_req=on && g_dbg.solver; cloth::g_self_req=on && g_dbg.self; cloth::g_sqrt_req=on && g_dbg.sqrt;
+    static int was=-2; if (level==was) return; was=level;
+    logf_("par/264: mode now %s",level==2?"UnhobbleX+ (exact cloth; own fluid where the map has one it can take)":level==1?"UnhobbleX (exact)":"original PhysX");
 }
 int __fastcall hook_fetch(void* scene,void* edx,int status,int block,unsigned* err) {
     const int r=g_orig_fetch(scene,edx,status,block,err);
-    if (r&0xFF) { if (g_state==1) guarded(scene); if (own::g_on) own::guarded_frame(scene); if (g_prof) prof_guarded(scene); if (samp::g_on) samp::start(scene,g_loader_dir); if (cloth::g_on && !cloth::g_installed) cloth::install(scene); }
+    if (r&0xFF) {
+        if (!cloth::g_installed) cloth::install(scene);
+        follow_mode();
+        if (own::g_on) own::guarded_frame(scene);
+        if (g_prof) prof_guarded(scene);
+        if (samp::g_on) samp::start(scene,g_loader_dir);
+    }
     return r;
 }
 bool install(void* sdk) {
@@ -255,32 +200,29 @@ bool install(void* sdk) {
     const unsigned n=((unsigned(__fastcall*)(void*,void*))svt[SDK_NB_SCENES])(sdk,nullptr); if (n==0 || n>64) return false;
     void* scene=((void*(__fastcall*)(void*,void*,unsigned))svt[SDK_GET_SCENE])(sdk,nullptr,0); if (!scene) return false;
     void** vt=*(void***)scene; void* cur=vt[SCENE_FETCH];
-    DWORD old; if (!VirtualProtect(&vt[SCENE_FETCH],sizeof(void*),PAGE_READWRITE,&old)) { logf_("par/264 fluid: cannot wrap fetchResults - off"); g_state=2; return true; }
+    DWORD old; if (!VirtualProtect(&vt[SCENE_FETCH],sizeof(void*),PAGE_READWRITE,&old)) { logf_("par/264: cannot wrap fetchResults - the cloth parts and the own fluid are off"); g_state=2; return true; }
     g_orig_fetch=(FetchFn)cur;
     if (InterlockedCompareExchangePointer(&vt[SCENE_FETCH],(void*)hook_fetch,cur)!=cur) { VirtualProtect(&vt[SCENE_FETCH],sizeof(void*),old,&old); return false; }
     VirtualProtect(&vt[SCENE_FETCH],sizeof(void*),old,&old);
-    if (own::g_on) own::install_scene(vt);
-    g_state=1; logf_("par/264 fluid: emitter observer on (read-only), fetchResults wrapped");
+    if (g_dbg.fluid) own::install_scene(vt);
+    g_state=1;
     return true;
 }
 } // namespace
 
-// From the fps thread every 100 ms (par_fps.c), as the census: once the game has a scene, the fetch is wrapped.
+// From the fps thread every 100 ms (par_fps.c): once the game has a scene, its fetch is wrapped.
 extern "C" void par_264_fluid_poll(const char* dir) {
-    static int asked=-1;
-    if (own::g_on && asked==1) own::live_read(dir);
-    if (cloth::g_on && asked==1) cloth::live_read(dir);
-    if (g_state) return;
-    if (asked<0) {
-        char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_fluid.txt",dir);
-        asked=GetFileAttributesA(p)!=INVALID_FILE_ATTRIBUTES && par_sdk_version()>>8==0x020604;
-        if (!asked) { if (par_sdk_version()) g_state=2; else asked=-1; return; }
-        if (FILE* fp=fopen(p,"r")) { char line[64]; while (fgets(line,sizeof(line),fp)) { if (!strncmp(line,"disable-test",12)) g_disable_test=true; else if (!strncmp(line,"off",3)) g_off_all=true; else if (!strncmp(line,"own",3)) own::g_on=true; else if (!strncmp(line,"prof",4)) g_prof=true; else if (!strncmp(line,"sample",6)) samp::g_on=true; else if (!strncmp(line,"cloth",5)) cloth::g_on=true; } fclose(fp); }
-        if (g_off_all) logf_("par/264 fluid: requested: DIAGNOSTIC, every fluid switched off and cleared for the whole run (not for release)"); else
-        logf_(g_disable_test?"par/264 fluid: requested (emitter observer, with the disable test: not read-only)":"par/264 fluid: requested (emitter observer, read-only)");
-    }
-    if (!g_loader_dir[0]) strncpy(g_loader_dir,dir,sizeof(g_loader_dir)-1);
+    if (g_state || g_ctl->game!=PC_GAME_CELLFACTOR || par_sdk_version()>>8!=0x020604) return;
     void* sdk=par_sdk(); if (!sdk) return;
+    if (!g_loader_dir[0]) { strncpy(g_loader_dir,dir,sizeof(g_loader_dir)-1); read_debug(dir); }
     __try { install(sdk); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { logf_("par/264 fluid: exception %08lX while locating the scene - off",GetExceptionCode()); g_state=2; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { logf_("par/264: exception %08lX while locating the scene - the cloth parts and the own fluid are off",GetExceptionCode()); g_state=2; }
+}
+// At the end of the run (par_264_report): what the parts did.
+extern "C" void par_264_parts_report(void) {
+    if (g_state!=1) return;
+    const cloth::Totals& t=cloth::g_tot; const cloth::Stats& a=cloth::g_st; const cloth::SolveStats& b=cloth::g_sst; const cloth::SelfStats& c=cloth::g_ss;
+    logf_("par/264: cloth steps %llu: contacts threaded in %llu, solver in %llu; %llu self-collision passes; compared with the original: %llu, %llu, %llu, of them different: %llu, %llu, %llu; own fluid taken over %u times",
+          t.steps+a.steps,t.fast+a.fast,t.solved+b.fast,t.self+c.passes,cloth::g_checks_run,cloth::g_solve_checks_run,cloth::g_self_checks_run,
+          cloth::g_bad_run,cloth::g_solve_bad_run,cloth::g_self_bad_run,own::g_takeovers);
 }

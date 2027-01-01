@@ -1,7 +1,7 @@
 // par_264_cloth.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the cloths' shape-contact phase on all threads, with
-// exactly the original results. Included by par_264_fluid.cpp; "cloth" in par_264_fluid.txt installs the hook (the original loop still runs),
-// "clothfast" turns the threaded phase on (live, read every 2 s); "clothfast N" checks every Nth step against serial (default 64, 0 = never).
-// The cloths' self-collision ("clothself") is in par_264_clothself.inl, their solver ("clothsolve") in par_264_clothsolve.inl, included below.
+// exactly the original results. Included by par_264_fluid.cpp, which installs it and turns it on while UnhobbleX is on (g_fast_req).
+// "check N" in par_264_debug.txt compares every Nth step with serial.
+// The cloths' self-collision is in par_264_clothself.inl, their solver in par_264_clothsolve.inl, the square root in par_264_sqrt.inl.
 //
 // Why: CellFactor's 15 cloths were made for the AGEIA card; on the CPU they cost more than half of the core's physics thread (sampling,
 // 30 Dec: the contact phase alone 40% of all core time). That thread is what limits the game.
@@ -21,9 +21,9 @@
 //   c+170h) goes to @116F00(shape, the particle's stack copy), which never sees the cloth, and the record is written back.
 //
 // The patch: only the phase-3 loop. A jump at 1183EC leads to p3_entry, which writes nothing on the thread's stack: it keeps the registers
-// in globals and moves to a private stack for its own code. Without "clothfast" it runs the original loop instructions themselves.
+// in globals and moves to a private stack for its own code. With UnhobbleX off it runs the original loop instructions themselves.
 //
-// The threaded phase ("clothfast"):
+// The threaded phase:
 //   - slices: a slice = a shallow copy of a cloth (364h bytes, as allocated @118980) whose record range is narrowed; 107330 on it does
 //     exactly the work of those particles. Slices are sized from the measured cost, about 3 per thread; they run on all threads, then
 //     [c+1DCh] = [c+1D8h] as 10AF70 does. Slicing alone (slices one after another): 0 of 4,422 steps differed (31 Dec).
@@ -32,7 +32,7 @@
 //     afterwards. With several threads another thread takes that object and overwrites the list. Each thread now holds one pool object for
 //     the whole job (run_tasks), so its queries always get their own object back. (Before: up to 38% of threaded steps differed; with one
 //     lock around the triangle-mesh tests 0 of 2,299, but slow in crowded scenes; with held objects 0 of 2,019 checked in play.)
-//   - every Nth step is run serially first (kept) and then threaded, and the two compared byte for byte (records, c+1DCh, shape caches);
+//   - with "check N" every Nth step is run serially first (kept) and then threaded, and the two compared byte for byte (records, c+1DCh, shape caches);
 //     a difference turns the threaded phase off for the session. A fault on a helper puts the step back, runs it serially, and stops
 //     threading for the session.
 //   - not covered by the check: the stack below the loop's frame after a threaded step holds what the helpers' slices did not leave there
@@ -58,7 +58,7 @@ enum : unsigned {
     SLOT_ITER=0x74/4, SLOT_ASLEEP=0xCC/4, SLOT_FLAGS=0xF0/4,
     CLOTH_BYTES=0x364, C_NOCONTACT_FLAGS=0x84, C_SHAPES=0x15C, C_NSHAPES=0x170, C_REC_BEGIN=0x190, C_REC_END=0x194, C_1D8=0x1D8, C_1DC=0x1DC, C_SKIP=0x2C0,
     S_CACHE=0x8, S_CACHE_END=0x70, S_BODY=0x108, S_SCENE=0x10C, B_STAMP=0x118, S_FLAGS=0x134, S_PLANE_STAMP=0xC0, S_MESH=0x148, M_HELPER=0x54, SC_QPOOL=0x13C,
-    MAX_CLOTHS=64, MAX_HELPERS=15, PRIV_STACK=1u<<20, RES_BYTES=32768, DEFAULT_CHECK_EVERY=64 };
+    MAX_CLOTHS=64, MAX_HELPERS=15, PRIV_STACK=1u<<20, RES_BYTES=32768 };
 static const unsigned char kStepSig[8]={0x83,0xEC,0x08,0x53,0x55,0x56,0x57,0x8B};   // sub esp,8 / push ebx,ebp,esi,edi / mov ebp,ecx
 static const unsigned char kP3Sig[9]={0x33,0xDB,0x85,0xFF,0x76,0x38,0x8B,0x4D,0x1C};  // xor ebx,ebx / test edi,edi / jbe +38h / mov ecx,[ebp+1Ch]
 
@@ -69,8 +69,8 @@ typedef unsigned (__fastcall* Gu)(void*,void*);
 typedef void* (__fastcall* FPoolGet)(void*,void*);           // @98C50 (thiscall, the pool)
 typedef void (__fastcall* FPoolRel)(void*,void*,void*);      // @98CF0 (thiscall, the pool; the object)
 
-bool g_on; volatile LONG g_installed; uintptr_t g_base;
-volatile LONG g_fast_req, g_check_every=DEFAULT_CHECK_EVERY; // live switches (par_264_fluid.txt, every 2 s)
+volatile LONG g_installed; uintptr_t g_base;
+volatile LONG g_fast_req, g_check_every;                     // on; compare every Nth step (0 = never): par_264_fluid.cpp, follow_mode
 bool g_par_dead;                                             // a helper faulted: no threading for the rest of the run
 bool g_fast_dead;                                            // a checked step differed: no threading for the rest of the run
 F0 f_mesh_helper; Fp f_contacts; Fp f_cloth_contact; FPoolGet f_pool_get; FPoolRel f_pool_rel;
@@ -180,6 +180,7 @@ __declspec(naked) void __cdecl call_at(void* orig_esp,void* c,void* pool) {
 struct Stats { unsigned steps,orig,fast,built,ser_off,ser_small,ser_guard_plane,ser_guard_mesh,ser_guard_hf,ser_guard_class,ser_few,ser_dead,ser_pools,
                checks,check_bad,check_bad_shape,slices; double work_us,wall_us; };
 Stats g_st; DWORD g_st_t0; unsigned g_logs, g_bad_logged; unsigned long long g_checks_run, g_bad_run;
+struct Totals { unsigned long long steps,fast,solved,self; } g_tot;   // the whole run, up to the last 5 s
 struct Cost { void* c; float us; };
 Cost g_cost[MAX_CLOTHS]; unsigned g_ncost;
 float* cost_of(void* c) {
@@ -231,12 +232,14 @@ bool ensure_helpers() {
     return n>0;
 }
 
+// The helpers to use now: the panel can change the number of threads while the game runs (never more than there were at the first step).
+int helpers_now() { const int t=g_ctl->threads; return t>0 && t-1<g_helpers?t-1:g_helpers; }
 // n tasks on all threads, this one too; returns a helper's exception code, or 0. The caller has filled task, npin and pin, with no helper active.
 LONG run_job(Job* j,unsigned n,Fp fn) {
     j->fn=fn; j->n=n; j->next=0; j->done=0; j->fault=0;
     { unsigned short cw; __asm { fnstcw cw } j->cw=cw; j->csr=_mm_getcsr(); }
     MemoryBarrier(); j->open=1;
-    ReleaseSemaphore(g_sem,(LONG)(n-1<(unsigned)g_helpers?n-1:(unsigned)g_helpers),nullptr);
+    const int h=helpers_now(); if (h>0 && n>1) ReleaseSemaphore(g_sem,(LONG)(n-1<(unsigned)h?n-1:(unsigned)h),nullptr);
     run_tasks(j);
     while (j->done<(LONG)n) YieldProcessor();
     j->open=0; MemoryBarrier(); while (j->active) YieldProcessor();
@@ -259,7 +262,7 @@ Why guard(void* const* tasks,unsigned n) {
                 if (m && U(m,M_HELPER)==0) {
                     __try { f_mesh_helper(P(m,4),nullptr); if (U(m,M_HELPER)==0) *(unsigned*)P(m,M_HELPER)=1; }   // as @0EAE64..0EAEA2
                     __except (EXCEPTION_EXECUTE_HANDLER) { return W_MESH; }
-                    ++g_st.built; static unsigned logged; if (++logged<=20) logf_("par/264 cloth: built the edge helper of triangle mesh %p ahead of the contact phase (%s)",m,U(m,M_HELPER)==1?"the build failed, as it would in the core":"ok");
+                    ++g_st.built; static unsigned logged; if (g_stats && ++logged<=20) logf_("par/264 cloth: built the edge helper of triangle mesh %p ahead of the contact phase (%s)",m,U(m,M_HELPER)==1?"the build failed, as it would in the core":"ok");
                 }
                 if (m && U(m,M_HELPER)==0) return W_MESH;
             } else if (vt==VT_HEIGHTFIELD) return W_HF;
@@ -320,7 +323,7 @@ void __fastcall run_slice(void* copy,void*,void*) {
 }
 unsigned make_slices(void* const* tasks,unsigned n,void** out) {
     double total=0; for (unsigned i=0;i<n;++i) total+=*cost_of(tasks[i]);
-    const unsigned threads=(unsigned)g_helpers+1; const double target=total/(threads*3.0)+1.0;
+    const unsigned threads=(unsigned)helpers_now()+1; const double target=total/(threads*3.0)+1.0;
     unsigned ns=0;
     for (unsigned t=0;t<n;++t) {
         void* c=tasks[t]; if (U(c,C_SKIP) || (*P(c,C_NOCONTACT_FLAGS)&4)) continue;
@@ -366,7 +369,8 @@ void log_stats() {
     const DWORD now=GetTickCount(); if (!g_st_t0) { g_st_t0=now; return; }
     if (now-g_st_t0<5000) return;
     const double s=(now-g_st_t0)/1000.0; Stats& t=g_st;
-    if (t.steps && g_logs<3000) {
+    g_tot.steps+=t.steps; g_tot.fast+=t.fast; g_tot.solved+=g_sst.fast; g_tot.self+=g_ss.passes;
+    if (g_stats && t.steps && g_logs<3000) {
         ++g_logs;
         logf_("par/264 cloth: %.0f s: %u steps, %u original loop, %u threaded (%.1f slices each), serial: %u off, %u little work, %u few cloths, %u after a fault or difference, %u too many scenes, "
               "guard plane %u / mesh %u / heightfield %u / class %u; contacts %.1f ms/s of work in %.1f ms/s; %u mesh helpers built",
@@ -419,6 +423,7 @@ int __cdecl p3_c(void* orig_esp,void* self,unsigned n) {
             else ++g_st.fast;
         }
     }
+    if (g_st.fast) par_ctl_mark_working();
     double w2=0; for (unsigned i=0;i<m;++i) w2+=*cost_of(tasks[i]);
     g_st.work_us+=w2; g_st.wall_us+=now_us()-t0;
     log_stats();
@@ -449,43 +454,11 @@ void install_at(HMODULE core) {
     LONG64 nv; memcpy(&nv,nb,8);
     const bool done=InterlockedCompareExchange64((volatile LONG64*)p,nv,cur)==cur;
     VirtualProtect(p,8,old,&old); FlushInstructionCache(GetCurrentProcess(),p,8);
-    logf_(done?"par/264 cloth: phase-3 loop of ClothManager::step hooked (core+%X; the original loop runs unless \"clothfast\" is set)"
+    logf_(done?"par/264 cloth: phase-3 loop of ClothManager::step hooked (core+%X)"
               :"par/264 cloth: could not hook the phase-3 loop (core+%X) - off",RVA_P3);
     self_install();
     solve_install();
     sqrt_install();
-}
-
-// "name" or "name N" at the start of a line: true, and N (0 to 1,000,000) if there is one.
-bool switch_line(const char* line,const char* name,long* n) {
-    const size_t k=strlen(name); if (strncmp(line,name,k)) return false;
-    char* e=nullptr; const long v=strtol(line+k,&e,10); if (e!=line+k && v>=0) *n=v>1000000?1000000:v;
-    return true;
-}
-// Every 2 s from the poll: "clothfast [N]" (the threaded contact phase), "clothself [N]" (the self-collision), "clothsolve [N]" (the solver, one
-// thread per cloth) and "fastsqrt" switch live; N = check every
-// Nth step or pass, 0 = never.
-void live_read(const char* dir) {
-    static DWORD last; const DWORD now=GetTickCount(); if (last && now-last<2000) return; last=now;
-    char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_fluid.txt",dir);
-    bool fst=false,slf=false,slv=false,sq=false; long every=DEFAULT_CHECK_EVERY,severy=DEFAULT_CHECK_EVERY,vevery=DEFAULT_CHECK_EVERY; FILE* fp=fopen(p,"r");
-    if (fp) { char line[64]; while (fgets(line,sizeof(line),fp)) { if (switch_line(line,"clothfast",&every)) fst=true; else if (switch_line(line,"clothself",&severy)) slf=true; else if (switch_line(line,"clothsolve",&vevery)) slv=true; else if (!strncmp(line,"fastsqrt",8)) sq=true; } fclose(fp); }
-    if ((LONG)fst!=g_fast_req || (LONG)every!=g_check_every) {
-        if (g_installed) { if (fst) logf_(every?"par/264 cloth: threaded contact phase ON, every %ld. step checked against serial":"par/264 cloth: threaded contact phase ON, no checks",every);
-                           else logf_("par/264 cloth: original contact loop"); }
-        g_check_every=every; g_fast_req=fst;
-    }
-    if ((LONG)slf!=g_self_req || (LONG)severy!=g_self_every) {
-        if (g_installed) { if (slf) logf_(severy?"par/264 cloth self-collision: ON, every %ld. pass checked against the core's loop":"par/264 cloth self-collision: ON, no checks",severy);
-                           else logf_("par/264 cloth self-collision: original loop"); }
-        g_self_every=severy; g_self_req=slf;
-    }
-    if ((LONG)slv!=g_solve_req || (LONG)vevery!=g_solve_every) {
-        if (g_installed) { if (slv) logf_(vevery?"par/264 cloth solve: one thread per cloth ON, every %ld. step checked against the original order":"par/264 cloth solve: one thread per cloth ON, no checks",vevery);
-                           else logf_("par/264 cloth solve: original loop"); }
-        g_solve_every=vevery; g_solve_req=slv;
-    }
-    if ((LONG)sq!=g_sqrt_req) { if (g_installed) logf_(sq?"par/264 sqrt: fast square root ON":"par/264 sqrt: original square root"); g_sqrt_req=sq; }
 }
 
 } // namespace cloth

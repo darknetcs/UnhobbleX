@@ -1,9 +1,8 @@
-// par_264_ownfluid.inl - CellFactor: Revolution (PhysX 2.6.4): step 1b, UnhobbleX's own fluid for this game. NOT the PhysX solver.
+// par_264_ownfluid.inl - CellFactor: Revolution (PhysX 2.6.4): UnhobbleX's own fluid for this game. NOT the PhysX solver.
 //
 // Included by par_264_fluid.cpp (inside its namespace: it uses that file's checked calls, vcall, and its emitter reader, read_em).
-// Turned on by the line "own" in par_264_fluid.txt, and only while UnhobbleX is on (ParCtl::enabled): switch UnhobbleX off and the
-// core's fluid is back at once. This is an experiment for one game, not exact physics: it is meant for UnhobbleX+ and is marked so
-// in every log line ("own fluid"). Until it has a mode of its own the switch is the file and the on/off key.
+// Only in UnhobbleX+: in any other mode the core's fluid is back at once. It is not exact physics and is marked so in the log ("own fluid").
+// Fluids whose particles act on each other (every other map fluid of this game) stay with the core.
 //
 // What the game's fluid is (census, 28 Dec 2026): one fluid of up to 7,000 particles with no particle interaction, collision with
 // static and dynamic shapes, gravity disabled and an external acceleration the game sets again every frame (that is what makes the
@@ -22,8 +21,8 @@
 //     angle, speed, rate and lifetime. New particles start along the frame at a random time of it.
 //   - The rows go into the game's own 2.6.4 buffer (PD264). Densities are SPH densities from the particles' neighbours (poly6,
 //     the fluid's kernel radius and particle mass), self included, as the game's rendering needs real ones (MarkPremier, #64: zero
-//     densities slowed it to a crawl). Before taking over, "own" spends the first seconds comparing that formula on the core's own
-//     particles with the densities the core wrote, and logs how well they match.
+//     densities slowed it to a crawl) - unless the core itself wrote none for its particles, as on Eastern Weapons: then ours are 0 too.
+//     So the core's own rows are looked at a few times before the takeover.
 //   - NxFluid::getWorldBounds (slot 55, the fluid class's table) returns our particles' bounds while ours is active.
 // Leaving (the switch off, the game releasing the fluid, or any fault): ours is dropped and the core's fluid switched on again.
 namespace own {
@@ -47,24 +46,19 @@ scene_link::Slots slots264() {
 
 struct Own {
     void* core=nullptr; void* scene=nullptr; uf::Fluid* ours=nullptr; scene_link::Link* link=nullptr;
-    bool active=false,failed=false,skip=false; DWORD seen=0,last_log=0,last_em=0,next_sample=0; unsigned samples=0;
+    bool active=false,skip=false; DWORD seen=0,last_log=0,last_em=0,next_sample=0; unsigned samples=0;
     PD264 pd{}; uf::Config cfg;
     std::vector<void*> ems; std::vector<EmState> em_state;
     double carry=0; uint32_t rng=0x2640001u;
-    unsigned frames=0,emitted=0,takeovers=0; double step_ms=0,dens_ms=0,max_ms=0; uint64_t lost_seen=0;
+    unsigned frames=0,emitted=0; double step_ms=0,dens_ms=0,max_ms=0; uint64_t lost_seen=0;
     float bounds[6]={0,0,0,0,0,0}; bool have_bounds=false;
-    bool core_dens_zero=true,core_dens_seen=false,nodyn=false;   // the core wrote no density for any of its particles
+    bool core_dens_zero=true;                                     // the core wrote no density for any of its particles
 };
-Own g_own[4]; unsigned g_own_n;
-bool g_on;                                                        // "own" in par_264_fluid.txt
-// Diagnostic switches (30 Dec 2026: the first game run showed glitches the fluid-off run did not have: rigid bodies drawn as if
-// at half the frame rate, grenade throws and soldiers stalling). par_264_fluid.txt is read again every 2 s while "own" is on, so
-// each can be flipped during a match: nodyn (ours ignores moving shapes: the poses of 2,500 shapes are not read every frame),
-// corebounds (getWorldBounds answers from the core's fluid), pause (ours off, the core's fluid back; so is a missing file),
-// realdens (write SPH densities even where the core writes none).
-volatile bool g_nodyn,g_corebounds,g_pause,g_realdens,g_file_present=true;
-DWORD g_sample_ms=15000;                                          // how long the core's own densities are compared first
+Own g_own[8]; unsigned g_own_n;
+bool g_on,g_fault; unsigned g_takeovers;                          // installed and not stopped; something failed: the core's fluid for the rest of the run
+DWORD g_sample_ms=15000;                                          // how long to wait for the core's first particles before the takeover
 uf::Pool* g_pool;                                                 // never destroyed (as ux_fluid_host.inl's: workers live as long as the process)
+double g_thread_us;
 struct Acc { void* scene; float dt; } g_acc[4];
 typedef void (__fastcall* SimFn)(void*,void*,float);
 typedef void (__fastcall* BoundsFn)(void*,void*,float*);
@@ -235,7 +229,7 @@ void give_back(Own& o,const char* why) {
 void forget(Own& o,const char* why) {
     if (o.ours) { o.ours->destroy(); o.ours=nullptr; }
     if (o.active) logf_("par/264 own fluid: fluid %p %s; ours dropped",o.core,why);
-    o.active=false; o.have_bounds=false; o.core=nullptr; o.skip=false; o.failed=false;
+    o.active=false; o.have_bounds=false; o.core=nullptr; o.skip=false;
 }
 
 // Once per level read: which shapes have which flags (2.6.4 NxShapeFlag bits 0-15 and NxActorFlag bits 0-7), and every drain or
@@ -267,11 +261,11 @@ void take(Own& o) {
     if (!o.link || o.link->scene()!=o.scene || o.link->group()!=o.cfg.group) {
         delete o.link; o.link=new scene_link::Link(o.scene,slots264(),o.cfg.group); o.link->build_threads=o.cfg.threads;
         LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
-        if (!seh_rebuild(o.link)) { delete o.link; o.link=nullptr; o.failed=true; logf_("par/264 own fluid: reading the scene's shapes failed - left to the core"); return; }
+        if (!seh_rebuild(o.link)) { delete o.link; o.link=nullptr; g_fault=true; logf_("par/264 own fluid: reading the scene's shapes failed"); return; }
         const scene_link::Stats& s=o.link->stats;
         logf_("par/264 own fluid: level read in %.0f ms: %u actors, %u shapes: %u planes, %u spheres, %u boxes, %u capsules, %u meshes, %u convexes, %u triangles; %u dynamic, %u drains; left out %u by flags, %u by group, %u of other kinds, %u kinematic meshes",
               ms_since(t0),s.actors,s.shapes,s.planes,s.spheres,s.boxes,s.capsules,s.meshes,s.convexes,s.triangles,s.dynamic,s.drains,s.skipped_flags,s.skipped_group,s.skipped_type,s.dynamic_meshes);
-        log_shapes(o.scene);
+        if (g_stats) log_shapes(o.scene);
         float step=0; unsigned iter=0,method=~0u; o.link->timing(step,iter,method);
         if (method==scene_link::TIMESTEP_FIXED && step>=.001f && step<=1) o.cfg.visual.limit_step=step;
         logf_("par/264 own fluid: scene timing: step %.4f s, at most %u substeps, method %u",step,iter,method);
@@ -281,9 +275,9 @@ void take(Own& o) {
     uf::Config c=o.cfg; set_acceleration(o,c);
     o.ours=uf::Fluid::create(c,&o.link->world,o.scene,g_pool);
     vcall<void>(o.core,FLUID_SET_FLAG,(unsigned)FF_ENABLED,false); vcall<void>(o.core,FLUID_REMOVE_ALL); *o.pd.count=0;
-    refresh_emitters(o); o.last_em=o.last_log=GetTickCount(); o.carry=0; o.active=true; ++o.takeovers;
+    refresh_emitters(o); o.last_em=o.last_log=GetTickCount(); o.carry=0; o.active=true; ++g_takeovers;
     o.frames=o.emitted=0; o.step_ms=o.dens_ms=o.max_ms=0;
-    logf_("par/264 own fluid: fluid %p taken over (UnhobbleX+ experiment, not the PhysX solver): %u particles at most, method %u, collision %u, flags 0x%X, %.2f per metre, density %.1f, kernel %.2f, motion %.2f, collision distance %.3f, restitution %.2f / %.2f, friction %.2f / %.2f, acceleration (%.2f %.2f %.2f), %u emitters, %u threads; core fluid switched off (getFlag ENABLED %d)",
+    logf_("par/264 own fluid: fluid %p taken over (UnhobbleX+, not the PhysX solver): %u particles at most, method %u, collision %u, flags 0x%X, %.2f per metre, density %.1f, kernel %.2f, motion %.2f, collision distance %.3f, restitution %.2f / %.2f, friction %.2f / %.2f, acceleration (%.2f %.2f %.2f), %u emitters, %u threads; core fluid switched off (getFlag ENABLED %d)",
           o.core,c.max_particles,c.method,c.collision_method,o.cfg.flags,c.rest_ppm,c.rest_density,c.kernel_mult,c.motion_mult,c.coll_dist_mult,
           c.rest_static,c.rest_dyn,c.dfric_static,c.dfric_dyn,c.gravity.x,c.gravity.y,c.gravity.z,(unsigned)o.ems.size(),c.threads,
           vcall<int>(o.core,FLUID_GET_FLAG,(unsigned)FF_ENABLED)&0xFF);
@@ -300,33 +294,33 @@ void step(Own& o,float dt) {
     if (!(dt>0)) return;                                           // a fetch without a simulate: the rows stay as they are
     LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
     set_acceleration(o,o.ours->cfg);
-    if (g_nodyn!=o.nodyn) { o.nodyn=g_nodyn; o.ours->cfg.collision_method=o.nodyn?o.cfg.collision_method&~(uint32_t)uf::COLLIDE_DYNAMIC:o.cfg.collision_method;
-        logf_("par/264 own fluid: SWITCH nodyn %s: moving shapes %s",o.nodyn?"on":"off",o.nodyn?"not read, ours ignores them":"read every frame again"); }
-    if (!o.nodyn && o.link->update(dt)==scene_link::Link::static_reread) logf_("par/264 own fluid: the level's static actors changed - read again (%u triangles)",o.link->stats.triangles);
-    if (!seh_step(o.ours,dt)) { o.ours=nullptr; o.failed=true; give_back(o,"our step faulted; ours is left alone"); return; }   // (not destroyed: it may be half-way through)
+    if (o.link->update(dt)==scene_link::Link::static_reread) logf_("par/264 own fluid: the level's static actors changed - read again (%u triangles)",o.link->stats.triangles);
+    if (!seh_step(o.ours,dt)) { o.ours=nullptr; g_fault=true; give_back(o,"our step faulted; ours is left alone"); return; }   // (not destroyed: it may be half-way through)
     o.emitted+=emit(o,dt);
     o.ours->publish();
     LARGE_INTEGER t1; QueryPerformanceCounter(&t1);
     const unsigned n=*o.pd.count;
-    const bool zero=o.core_dens_zero && o.core_dens_seen && !g_realdens;   // as the core: Eastern Weapons' fluid gets no densities
+    const bool zero=o.core_dens_zero && o.samples;                 // as the core: Eastern Weapons' fluid gets no densities
     if (n && o.pd.density && zero) for (unsigned i=0;i<n;++i) *(float*)((char*)o.pd.density+(size_t)i*o.pd.strides[3])=0;
     else if (n && o.pd.density) densities(o.pd.pos,o.pd.strides[0],n,o.cfg.kernel_mult/o.cfg.rest_ppm,o.cfg.rest_density/(o.cfg.rest_ppm*o.cfg.rest_ppm*o.cfg.rest_ppm),o.pd.density,o.pd.strides[3]);
     bounds_of(o);
     const double all=ms_since(t0),dens=ms_since(t1); o.step_ms+=all; o.dens_ms+=dens; o.max_ms=std::max(o.max_ms,all); ++o.frames;
-    if (now-o.last_log>=5000 && o.frames) {
+    { ParCtl& c=*g_ctl; g_thread_us+=all*1000; c.ownfx_thread_us=c.ownfx_work_us=(unsigned)(unsigned long long)g_thread_us;   // for the overlay
+      ParOwnStep& s=c.ownfx_steps[c.ownfx_steps_total%PARCTL_OWNFX_STEPS]; s.ms=(float)all; s.at=c.hist_total; ++c.ownfx_steps_total; }
+    if (g_stats && now-o.last_log>=5000 && o.frames) {
         const uf::Fluid::VisualStats& v=o.ours->visual_stats; double dsum=0; unsigned dn=0;
         if (o.pd.density) for (unsigned i=0;i<n;i+=std::max(1u,n/256)) { dsum+=*(const float*)((const char*)o.pd.density+(size_t)i*o.pd.strides[3]); ++dn; }
-        logf_("par/264 own fluid: %u particles, %u emitted and %llu left the level in %.1f s; %.2f ms a frame (most %.2f), density pass %.2f ms; %u asleep, mean density %.1f; acceleration (%.2f %.2f %.2f); bounds %.0f x %.0f x %.0f m; switches%s%s%s%s",
+        logf_("par/264 own fluid: %u particles, %u emitted and %llu left the level in %.1f s; %.2f ms a frame (most %.2f), density pass %.2f ms; %u asleep, mean density %.1f; acceleration (%.2f %.2f %.2f); bounds %.0f x %.0f x %.0f m; densities %s",
               n,o.emitted,(unsigned long long)(v.lost-o.lost_seen),(now-o.last_log)/1000.0,o.step_ms/o.frames,o.max_ms,o.dens_ms/o.frames,v.sleeping,dn?dsum/dn:0.0,
               o.ours->cfg.gravity.x,o.ours->cfg.gravity.y,o.ours->cfg.gravity.z,o.bounds[3]-o.bounds[0],o.bounds[4]-o.bounds[1],o.bounds[5]-o.bounds[2],
-              o.nodyn?" nodyn":"",g_corebounds?" corebounds":"",zero?" zero-density":" sph-density",g_realdens?" realdens":"");
+              zero?"0 as the core's":"SPH");
         o.lost_seen=v.lost; o.last_log=now; o.frames=o.emitted=0; o.step_ms=o.dens_ms=o.max_ms=0;
     }
 }
 
-// Before taking over: the density formula on the core's own particles against the densities the core wrote for them.
+// Before taking over: does the core write densities for its own particles, and (for the log) how well does our formula match them?
 void sample_core(Own& o) {
-    const DWORD now=GetTickCount(); if (now<o.next_sample || o.samples>=15) return; o.next_sample=now+1000;
+    const DWORD now=GetTickCount(); if (now<o.next_sample) return; o.next_sample=now+200;
     const PD264 pd=read_pd(o.core); const unsigned n=pd.count?*pd.count:0; if (!n || !pd.pos || !pd.density) return;
     const float ppm=vcall<float>(o.core,FLUID_PPM),rho=vcall<float>(o.core,FLUID_DENSITY),kern=vcall<float>(o.core,FLUID_KERNEL);
     static std::vector<float> mine; mine.resize(n);
@@ -336,47 +330,66 @@ void sample_core(Own& o) {
         const float c=*(const float*)((const char*)pd.density+(size_t)i*pd.strides[3]); if (!(c>0)) continue;
         const double r=fabs(mine[i]/c-1); sc+=c; sm+=mine[i]; dev+=r; worst=std::max(worst,r); ++used;
     }
-    ++o.samples; o.core_dens_seen=true; if (used) o.core_dens_zero=false;
-    logf_("par/264 own fluid: density check on the core's %u particles (%u with a density): core mean %.1f, ours %.1f, mean difference %.1f%%, largest %.1f%%",
+    ++o.samples; if (used) o.core_dens_zero=false;
+    if (o.samples==1) logf_("par/264 own fluid: density check on the core's %u particles (%u with a density): core mean %.1f, ours %.1f, mean difference %.1f%%, largest %.1f%%",
           n,used,used?sc/used:0.0,used?sm/used:0.0,used?100*dev/used:0.0,100*worst);
 }
 
 void install_fluid(void* f);
 float take_dt(void* scene) { for (Acc& a:g_acc) if (a.scene==scene) { const float d=a.dt; a.dt=0; return d; } return 0; }
 
+// What the overlay and the panel show: the mode's state, and who simulates the fluids of the last scene looked at.
+void publish(bool want,unsigned core_only,unsigned waiting) {
+    ParCtl& c=*g_ctl; unsigned n=0,parts=0; for (unsigned i=0;i<g_own_n;++i) if (g_own[i].active) { ++n; if (g_own[i].pd.count) parts+=*g_own[i].pd.count; }
+    c.ownfx_ours=n; c.ownfx_ours_particles=parts; c.ownfx_always=core_only; c.ownfx_moving=waiting;
+    c.ownfx_state=PC_OWNFX_ARMED|PC_OWNFX_WANTED|(g_fault?PC_OWNFX_STOPPED:want?PC_OWNFX_ACTIVE:0u); c.ownfx_schema=1;
+    c.effects_status=g_fault?3:want?2:1;
+}
+void drop(Own& o) { delete o.link; o.link=nullptr; o.core=nullptr; o.skip=false; }
 void frame(void* scene) {
     const float dt=std::min(take_dt(scene),.1f);
-    for (unsigned i=0;i<g_own_n;++i) { Own& o=g_own[i]; if (o.core && o.scene==scene && !fluid_listed(scene,o.core)) forget(o,"was released by the game"); }
-    const unsigned nf=vcall<unsigned>(scene,SCENE_NB_FLUIDS); if (!nf || nf>8) return;
-    void** fl=vcall<void**>(scene,SCENE_FLUIDS); if (!fl) return;
-    const bool want=g_ctl->enabled!=0 && !g_pause && g_file_present; const DWORD now=GetTickCount();
+    const bool want=par_ctl_mode_level(g_ctl)==2;
+    if (!want) {                                                    // not our mode: everything back to the core, and nothing of the game is read
+        for (unsigned i=0;i<g_own_n;++i) { Own& o=g_own[i]; if (!o.core || o.scene!=scene) continue;
+            if (!fluid_listed(scene,o.core)) forget(o,"was released by the game"); else give_back(o,"UnhobbleX+ switched off"); drop(o); }
+        publish(false,0,0); return;
+    }
+    for (unsigned i=0;i<g_own_n;++i) { Own& o=g_own[i]; if (o.core && o.scene==scene && !fluid_listed(scene,o.core)) { forget(o,"was released by the game"); drop(o); } }
+    const unsigned nf=vcall<unsigned>(scene,SCENE_NB_FLUIDS); void** fl=nf && nf<=8?vcall<void**>(scene,SCENE_FLUIDS):nullptr; if (!fl) return;
+    const DWORD now=GetTickCount(); unsigned core_only=0,waiting=0;
     for (unsigned k=0;k<nf;++k) {
         void* f=fl[k]; if (!f) continue;
         Own* o=nullptr; for (unsigned i=0;i<g_own_n;++i) if (g_own[i].core==f) o=&g_own[i];
         if (!o) {
             for (unsigned i=0;i<g_own_n && !o;++i) if (!g_own[i].core) o=&g_own[i];
-            if (!o) { if (g_own_n>=4) continue; o=&g_own[g_own_n++]; }
-            install_fluid(f); if (!g_on) return;
-            o->core_dens_zero=true; o->core_dens_seen=false; o->nodyn=false;
-            o->core=f; o->scene=scene; o->seen=now; o->next_sample=now+std::min<DWORD>(2000,g_sample_ms/3); o->samples=0; o->active=false; o->failed=false;
+            if (!o) { if (g_own_n>=8) continue; o=&g_own[g_own_n++]; }
+            install_fluid(f); if (g_fault) return;
+            o->core=f; o->scene=scene; o->seen=o->next_sample=now; o->samples=0; o->core_dens_zero=true; o->active=false;
             o->skip=(vcall<unsigned>(f,FLUID_METHOD)&uf::NO_INTERACTION)==0;
-            logf_(o->skip?"par/264 own fluid: fluid %p interacts (SPH): left to the core":"par/264 own fluid: fluid %p seen; the core runs it for the first %lu s while its densities are compared",f,g_sample_ms/1000);
+            if (o->skip) logf_("par/264 own fluid: the particles of fluid %p act on each other: left to the core",f);
         }
-        if (o->skip || o->failed) continue;
-        if (!o->active) { if (now-o->seen<g_sample_ms) { sample_core(*o); continue; } if (want) take(*o); continue; }
-        if (!want) { give_back(*o,!g_ctl->enabled?"UnhobbleX switched off":!g_file_present?"par_264_fluid.txt removed":"SWITCH pause"); continue; }
-        step(*o,dt);
+        if (o->skip) { ++core_only; continue; }
+        if (!o->active) { ++waiting; if (o->samples<3 && now-o->seen<g_sample_ms) sample_core(*o); else take(*o); }
+        else step(*o,dt);
+        if (g_fault) break;
     }
+    publish(true,core_only,waiting);
 }
-void fail_all() {
-    for (unsigned i=0;i<g_own_n;++i) { Own& o=g_own[i]; o.failed=true; o.ours=nullptr; if (o.active) __try { give_back(o,"a fault"); } __except(EXCEPTION_EXECUTE_HANDLER) {} }
+// Anything went wrong: the core simulates every fluid for the rest of the run, and UnhobbleX+ is no longer on offer.
+void stop_all() {
+    g_on=false; g_fault=true;
+    for (unsigned i=0;i<g_own_n;++i) { Own& o=g_own[i]; o.ours=nullptr; if (o.active) __try { give_back(o,"a fault"); } __except(EXCEPTION_EXECUTE_HANDLER) {} }
+    publish(false,0,0); g_ctl->effects_mode=0; logf_("par/264 own fluid: off for the rest of this run; the exact parts go on");
 }
 bool seh_frame(void* scene,DWORD* code) { __try { frame(scene); return true; } __except(*code=GetExceptionCode(),EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void guarded_frame(void* scene) {
-    DWORD code=0; if (seh_frame(scene,&code)) return;
-    if (code==0xE0264001) logf_("par/264 own fluid: method %ld popped %ld arguments, not the number passed - own fluid off",g_bad_slot/100,g_bad_slot%100);
-    else logf_("par/264 own fluid: exception %08lX - own fluid off, the core's fluid is back",code);
-    g_on=false; fail_all();
+    DWORD code=0;
+    if (!seh_frame(scene,&code)) {
+        if (code==0xE0264001) logf_("par/264 own fluid: method %ld popped %ld arguments, not the number passed",g_bad_slot/100,g_bad_slot%100);
+        else logf_("par/264 own fluid: exception %08lX",code);
+        g_fault=true;
+    }
+    if (g_fault) stop_all();
 }
 
 void __fastcall hook_sim(void* scene,void* edx,float dt) {
@@ -384,7 +397,7 @@ void __fastcall hook_sim(void* scene,void* edx,float dt) {
     g_orig_sim(scene,edx,dt);
 }
 void __fastcall hook_bounds(void* f,void* edx,float* b) {
-    if (!g_corebounds) for (unsigned i=0;i<g_own_n;++i) { const Own& o=g_own[i]; if (o.core==f && o.active && o.have_bounds) { memcpy(b,o.bounds,24); return; } }
+    for (unsigned i=0;i<g_own_n;++i) { const Own& o=g_own[i]; if (o.core==f && o.active && o.have_bounds) { memcpy(b,o.bounds,24); return; } }
     g_orig_bounds(f,edx,b);
 }
 bool wrap(void** vt,unsigned slot,void* hook,void** orig) {
@@ -393,23 +406,14 @@ bool wrap(void** vt,unsigned slot,void* hook,void** orig) {
 }
 // With the fetch: simulate (for the time it gives) on the scene's table. The fluid's table is wrapped when the first fluid is seen.
 bool install_scene(void** svt) {
-    if (!wrap(svt,SCENE_SIMULATE,(void*)hook_sim,(void**)&g_orig_sim)) { logf_("par/264 own fluid: cannot wrap simulate - own fluid off"); g_on=false; return false; }
-    logf_("par/264 own fluid: requested (UnhobbleX+ experiment: our own fluid instead of the core's while UnhobbleX is on), simulate wrapped");
+    if (!wrap(svt,SCENE_SIMULATE,(void*)hook_sim,(void**)&g_orig_sim)) { logf_("par/264 own fluid: cannot wrap simulate - own fluid off"); return false; }
+    g_on=true; g_ctl->effects_status=1;                             // UnhobbleX+ is on offer from here on
+    { char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_enhanced.txt",g_ctl->dir);
+      if (g_ctl->enabled && GetFileAttributesA(p)!=INVALID_FILE_ATTRIBUTES) { par_ctl_select_mode(g_ctl,2); logf_("par/264: starting in UnhobbleX+ (par_enhanced.txt)"); } }
     return true;
 }
 void install_fluid(void* f) {
     void** vt=*(void***)f; if (g_fluid_vt) return; g_fluid_vt=vt;
-    if (!wrap(vt,FLUID_BOUNDS,(void*)hook_bounds,(void**)&g_orig_bounds)) { logf_("par/264 own fluid: cannot wrap getWorldBounds - own fluid off"); g_on=false; }
-}
-// From the fps thread every 2 s while "own" is on: the switches above.
-void live_read(const char* dir) {
-    static DWORD last; const DWORD now=GetTickCount(); if (now-last<2000) return; last=now;
-    char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_fluid.txt",dir);
-    bool nodyn=false,cb=false,pause=false,rd=false,present=false;
-    if (FILE* fp=fopen(p,"r")) { present=true; char line[64]; while (fgets(line,sizeof(line),fp)) {
-        if (!strncmp(line,"nodyn",5)) nodyn=true; else if (!strncmp(line,"corebounds",10)) cb=true; else if (!strncmp(line,"pause",5)) pause=true; else if (!strncmp(line,"realdens",8)) rd=true; } fclose(fp); }
-    if (present!=g_file_present || nodyn!=g_nodyn || cb!=g_corebounds || pause!=g_pause || rd!=g_realdens)
-        logf_("par/264 own fluid: SWITCHES now:%s%s%s%s%s%s",present?"":" (file gone: ours off)",nodyn?" nodyn":"",cb?" corebounds":"",pause?" pause":"",rd?" realdens":"",(!nodyn&&!cb&&!pause&&!rd&&present)?" none":"");
-    g_file_present=present; g_nodyn=nodyn; g_corebounds=cb; g_pause=pause; g_realdens=rd;
+    if (!wrap(vt,FLUID_BOUNDS,(void*)hook_bounds,(void**)&g_orig_bounds)) { logf_("par/264 own fluid: cannot wrap getWorldBounds"); g_fault=true; }
 }
 } // namespace own

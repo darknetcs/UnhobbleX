@@ -1,5 +1,5 @@
 // par_264_sqrt.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the core's square root, with exactly the original results.
-// Included by par_264_cloth.inl, inside its namespace. "fastsqrt" in par_264_fluid.txt turns it on (live, read every 2 s).
+// Included by par_264_cloth.inl, inside its namespace. On while UnhobbleX is on (g_sqrt_req).
 //
 // Why: the core calls its C runtime's square root (@260570, 717 call sites: cloth solver, contacts, planes, rigid bodies) for every length.
 // That function works out the root with one fsqrt, but then looks at the precision-lost flag when the x87 control word is not 27Fh. The core
@@ -96,6 +96,6 @@ void sqrt_install() {
     g_sqrt_hooked=InterlockedCompareExchange64((volatile LONG64*)p,nv,cur)==cur;
     VirtualProtect(p,8,old,&old); FlushInstructionCache(GetCurrentProcess(),p,8);
     unsigned short cw; __asm { fnstcw cw }
-    logf_(g_sqrt_hooked?"par/264 sqrt: the core's square root hooked (core+%X), 6000 numbers the same as the original's; x87 control word here %04X (the original runs unless \"fastsqrt\" is set)"
+    logf_(g_sqrt_hooked?"par/264 sqrt: the core's square root hooked (core+%X), 6000 numbers the same as the original's; x87 control word here %04X"
                        :"par/264 sqrt: could not hook the square root (core+%X, control word %04X) - off",RVA_SQRT,cw);
 }

@@ -26,6 +26,7 @@
 #define PC_GAME_MAFIA    6
 #define PC_GAME_ARKHAM_CITY 7     // Batman: Arkham City (par_bl2.c collision and SPH)
 #define PC_GAME_ALICE    8          // Alice: Madness Returns (par_bl2.c collision and SPH on its Arkham City-like core; docs/ALICE_MADNESS_RETURNS_AUDIT.md)
+#define PC_GAME_CELLFACTOR 13    // CellFactor: Revolution (par_264*.*, PhysX 2.6.4); 9 to 12 are taken by open changes
 
 #define PC_FLAG_PAR      1                  // step ran in parallel
 #define PC_FLAG_SMALL    2                  // hook on, but too little work: ran serially
@@ -140,7 +141,7 @@ static __inline int par_ctl_offers_promax(unsigned game) { return game == PC_GAM
 static __inline int par_ctl_offers_enhanced(const ParCtl* c)     // as the panel's ModeView.OffersEnhanced: some games only while their effects bridge is ready or active
 {
     return c->game == PC_GAME_BL2 || c->game == PC_GAME_MIRRORS ||
-           ((c->game == PC_GAME_MAFIA || c->game == PC_GAME_METRO || c->game == PC_GAME_ARKHAM || c->game == PC_GAME_ARKHAM_CITY || c->game == PC_GAME_CRYO || c->game == PC_GAME_ALICE) && (c->effects_status == 1 || c->effects_status == 2));
+           ((c->game == PC_GAME_MAFIA || c->game == PC_GAME_METRO || c->game == PC_GAME_ARKHAM || c->game == PC_GAME_ARKHAM_CITY || c->game == PC_GAME_CRYO || c->game == PC_GAME_ALICE || c->game == PC_GAME_CELLFACTOR) && (c->effects_status == 1 || c->effects_status == 2));
 }
 // The cloth effort budget in force: a fixed percent (40..100), or 0 = adaptive toward par_budget_fps.  A benchmark's lock wins over the panel's choice.
 static __inline unsigned par_budget_fixed(const ParCtl* c)

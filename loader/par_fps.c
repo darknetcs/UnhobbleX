@@ -458,7 +458,7 @@ static DWORD WINAPI fps_thread(LPVOID unused)
         par_live_tick(g_ctl);
         par_prof_poll(g_ctl->dir, par_is_283() || g_ctl->game == PC_GAME_ARKHAM_CITY || g_ctl->game == PC_GAME_ALICE ? 1 : g_ctl->game == PC_GAME_CRYO ? 2 : 0);   // 2.8.4 keeps the 2.8.3 scene slots (checked against the SDK headers)
         { extern void par_census_poll(const char* dir); par_census_poll(g_ctl->dir); }   // opt-in, read-only (par_census.cpp)
-        { extern void par_264_fluid_poll(const char* dir); par_264_fluid_poll(g_ctl->dir); }   // opt-in, read-only: CellFactor's emitters (par_264_fluid.cpp)
+        { extern void par_264_fluid_poll(const char* dir); par_264_fluid_poll(g_ctl->dir); }   // CellFactor only: installs its parts once the game has a scene (par_264_fluid.cpp)
         { extern void par_me_ownfluid_poll(void); par_me_ownfluid_poll(); }
         mafia_debris_poll();
         { extern void par_273_timing_poll(void); par_273_timing_poll(); }

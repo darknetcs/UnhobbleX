@@ -1224,12 +1224,12 @@ void par_install(HMODULE core, const char* dir)
         }
         return;
     }
-    // PhysX 2.6.4 of NVIDIA's legacy System Software 9.13.0604 (CellFactor: Revolution): only the threaded fluid collision stage is mapped (par_264.c
-    // checks its code and both call sites). The game's PPU check is not answered here.
+    // PhysX 2.6.4 of NVIDIA's legacy System Software 9.13.0604 (CellFactor: Revolution): the threaded fluid collision stage (par_264.c checks
+    // its code and both call sites); the cloth parts and the own fluid follow once the game has a scene (par_264_fluid.cpp). The game's PPU check is not answered here.
     if (par_core_file_matches(core, 2946336, 0x9F741E0Cu)) {
         if (par_264_install(g_base, dir)) {
-            g_threads = n; par_ctl_set_game(PC_GAME_NONE);
-            logf_("par: hook installed in core 2.6.4, 2,946,336 bytes (CellFactor; collision stage only), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
+            g_threads = n; par_ctl_set_game(PC_GAME_CELLFACTOR);
+            logf_("par: hook installed in core 2.6.4, 2,946,336 bytes (CellFactor), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
         }
         return;
     }

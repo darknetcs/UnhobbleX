@@ -1,6 +1,6 @@
 // par_264_sample.inl - CellFactor (PhysX 2.6.4): a sampling profiler for the core's rigid-body step. Diagnostics only, read-only.
 //
-// Included by par_264_fluid.cpp. "sample" in par_264_fluid.txt turns it on once the scene is found. The core's own profiler has
+// Included by par_264_fluid.cpp. "sample" in par_264_debug.txt turns it on once the scene is found. The core's own profiler has
 // only four zones in this build (PrSimulate, NfPrSimulate and two totals; 30 Dec 2026), so it cannot say what in the rigid-body
 // step takes 300 to 900 ms a second. This thread samples instead:
 //   - every 30 s, for 2 s, every thread of the game at 20 Hz: the (at most 4) threads that are inside PhysXCore most often are kept;

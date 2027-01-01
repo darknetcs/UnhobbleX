@@ -1,6 +1,6 @@
 // par_264_clothsolve.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the cloths' constraint solver, one thread per cloth,
-// with exactly the original results. Included by par_264_cloth.inl, inside its namespace. "clothsolve" in par_264_fluid.txt turns it on (live,
-// read every 2 s); "clothsolve N" checks every Nth step against the original order (default 64, 0 = never).
+// with exactly the original results. Included by par_264_cloth.inl, inside its namespace. On while UnhobbleX is on (g_solve_req);
+// "check N" in par_264_debug.txt compares every Nth step with the original order.
 //
 // Why: with the contacts threaded and the self-collision and square root fast, the solver is the largest single function left on the physics
 // thread (about 21% of the samples in the core, 1 Jan).
@@ -19,7 +19,7 @@
 // and the stamp is written last (@106AEA). The bodies are only read; the forces on them are summed in the cloth's records and applied in phase 5.
 //
 // The patch: a jump at 11842A. Each awake cloth's whole chain of iterations is one task; the most expensive ones (by the last step) go first.
-// Every Nth step runs in the original order on the original stack first (that result is kept), is put back and run threaded, and the cloths
+// With "check N" every Nth step runs in the original order on the original stack first (that result is kept), is put back and run threaded, and the cloths
 // (object, records, quads) and the attached shapes' caches are compared byte for byte; a difference turns this off for the session. A fault on
 // a helper puts the step back, runs it in the original order, and stops threading for the session.
 enum : unsigned { RVA_P4=0x11842A, RVA_P4_CONT=0x11842F, RVA_P4_CALL=0x118485, RVA_P4_AFTER=0x1184A2, RVA_SOLVE=0x107DF0,
@@ -29,7 +29,7 @@ static const unsigned char kP4Sig[15]={0x83,0x7C,0x24,0x10,0,0xC7,0x44,0x24,0x14
 static const unsigned char kP4AfterSig[4]={0x33,0xDB,0x85,0xFF};                                      // xor ebx,ebx / test edi,edi
 
 typedef void (__fastcall* FSolve)(void*,void*,float);        // @107DF0 (thiscall, dt; ret 4)
-volatile LONG g_solve_req, g_solve_every=DEFAULT_CHECK_EVERY; bool g_solve_dead, g_solve_hooked; unsigned g_solve_k;
+volatile LONG g_solve_req, g_solve_every; bool g_solve_dead, g_solve_hooked; unsigned g_solve_k;
 FSolve f_solve; void* g_p4_cont; void* g_p4_after;
 
 int __cdecl p4_c(void* orig_esp,void* self,unsigned n);
@@ -84,7 +84,7 @@ SolveInfo g_si[MAX_CLOTHS]; unsigned g_nsi, g_si_logged;
 // Read only. Levels: a quad's level is one more than the highest level of the earlier quads that share a particle with it. Quads of one level
 // share none, so they could run side by side with the original result: this tells whether splitting a single cloth would pay.
 void solve_describe(void* c,unsigned nrec,unsigned nq) {
-    if (g_si_logged>=200) return; ++g_si_logged;
+    if (!g_stats || g_si_logged>=200) return; ++g_si_logged;
     static std::vector<unsigned> last,width; last.assign(nrec,0); width.assign(1,0);
     const unsigned char* r=*(unsigned char**)P(c,C_REC_BEGIN); const unsigned char* q=*(unsigned char**)P(c,C_QUADS);
     unsigned att=0,e1=0,e2=0,be=0; for (unsigned i=0;i<nrec;++i) if (U((void*)(r+i*REC_BYTES),R_FLAGS)&1) ++att;
@@ -113,7 +113,7 @@ struct SolveStats { unsigned steps,orig,fast,few,small_,off,dead,checks,bad; dou
 SolveStats g_sst; unsigned long long g_solve_checks_run, g_solve_bad_run;
 void solve_log(double s) {
     SolveStats& t=g_sst; static unsigned logs;
-    if (t.steps && logs<3000) {
+    if (g_stats && t.steps && logs<3000) {
         ++logs; char line[512]; int n=0; line[0]=0; bool used[MAX_CLOTHS]={};
         for (int k=0;k<6;++k) { int b=-1; for (unsigned i=0;i<g_nsi;++i) if (!used[i] && g_si[i].sum_us>0 && (b<0 || g_si[i].sum_us>g_si[b].sum_us)) b=(int)i; if (b<0) break;
             used[b]=true; n+=snprintf(line+n,sizeof(line)-n," %p %.1f",g_si[b].c,g_si[b].sum_us/1000.0/s); }
@@ -201,6 +201,7 @@ int __cdecl p4_c(void* orig_esp,void* self,unsigned n) {
         }
     }
     for (unsigned i=0;i<m;++i) g_sst.work_us+=solve_info(tasks[i])->us;
+    if (g_sst.fast) par_ctl_mark_working();
     g_sst.wall_us+=now_us()-t0; *(unsigned*)P(orig_esp,SF_IT)=maxit;
     return 1;
 }
@@ -213,5 +214,5 @@ void solve_install() {
     LONG64 cur,nv; memcpy(&cur,p,8); unsigned char nb[8]; memcpy(nb,p,8); nb[0]=0xE9; rel=(int)((intptr_t)&p4_entry-(intptr_t)(p+5)); memcpy(nb+1,&rel,4); memcpy(&nv,nb,8);
     g_solve_hooked=InterlockedCompareExchange64((volatile LONG64*)p,nv,cur)==cur;
     VirtualProtect(p,8,old,&old); FlushInstructionCache(GetCurrentProcess(),p,8);
-    logf_(g_solve_hooked?"par/264 cloth solve: phase-4 loop hooked (core+%X; the original loop runs unless \"clothsolve\" is set)":"par/264 cloth solve: could not hook the phase-4 loop (core+%X) - off",RVA_P4);
+    logf_(g_solve_hooked?"par/264 cloth solve: phase-4 loop hooked (core+%X)":"par/264 cloth solve: could not hook the phase-4 loop (core+%X) - off",RVA_P4);
 }
