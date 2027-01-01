@@ -52,6 +52,7 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 | Mafia II Classic and Public Demo (Steam) | Particles and cloth. |
 | Mirror's Edge (Steam) | Very fast now overall, let me know if you find any slow spots still. |
 | Cryostasis (Full game + Tech Demo) | Particles and fluids. Start the full game from UnhobbleX. |
+| CellFactor: Revolution | Cloth and fluids. Needs MarkPremier's fix and a manual setup for now, see the [notes](#modes-and-controls) below. So far only tested under Proton on Linux. |
 
 ## Modes and controls
 
@@ -66,7 +67,7 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 
 | Key | Action |
 | --- | --- |
-| F5 / F6 | Previous / next mode |
+| F5 / F6 | Previous / next mode (F4 / F5 in CellFactor) |
 | F8 | Show or hide the overlay |
 | F7 | Switch the overlay between simple and full |
 
@@ -91,6 +92,11 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 * **Arkham Asylum:** UnhobbleX wakes cloth that the game leaves frozen in mid-air (`par_noclothwake.txt` next to the loader turns that off). Threaded cloth can still differ from the original; `par_noclothsplit.txt` gives a conservative comparison. Both are empty files, and the game needs a restart.
 * **Mirror's Edge:** if Steam keeps the original loader in `Binaries\PhysXLocal`, leave it there. Setup adds its own beside `MirrorsEdge.exe`.
 * **Cryostasis (GOG):** needs NVIDIA's PhysX System Software, and Shader Model 4 for the PhysX water. Its **Details** can switch it to windowed or let it use 4 GB of memory.
+* **CellFactor:** the game expects an AGEIA PhysX card. [MarkPremier's fix](https://github.com/MarkPremier/Cellfactor-PhysX-Fix) removes that need and unlocks the three "Extreme Physics" maps, and UnhobbleX works behind it.
+  * **Setup:** install NVIDIA's PhysX Legacy System Software and the fix (v4.1), and start the game once. Then copy `UnhobbleX-files\loader\PhysXLoader.dll` into the game's `System` folder as `real_PhysXLoader.dll`. Don't replace the fix's own `PhysXLoader.dll`. Put a text file `physx_par.txt` with the number of threads in it, for example `8`, next to it; without it the game starts in Original PhysX. The panel can't set this game up yet.
+  * **Settings:** in `System\PhysXShim.ini` set `GpuFluids=0`, because UnhobbleX can't speed up fluids on the GPU. `FluidMaxMotionLimit=0` and `FluidDynamicCollision=1` bring back the game's original fluid settings, which the fix reduces for speed.
+  * **Modes:** UnhobbleX threads the cloth and the fluid collision and matches the original. UnhobbleX+ also replaces the silo fluid in Eastern Weapons with a cheaper one that can look different. The fluids on the other maps stay with PhysX.
+  * **Keys:** F4 / F5 switch modes, because F6 is the game's own video recorder. It writes about 2 GB of uncompressed video every 6 seconds at 2560x1440 and slows the game to under 30 fps. Press F6 again to stop it, or put `//` in front of `videorecord = f6` in `CellFactor\CellFactor.ini`. The videos are in the `Videos` folder.
 * **Test scenes and Benchmarks:** you don't need these to play. They swap game files and settings and restore them on exit, so let a run finish before starting another. Mirror's Edge needs one normal start first. Recording video needs ffmpeg.
 * **Mini-game:** a small physics playground I first built years ago for [my first video about the problems with PhysX](https://www.youtube.com/watch?v=WtfTqV2ZPO0), now much improved. It runs on Jolt Physics, so it doesn't need PhysX.
 
@@ -136,6 +142,7 @@ When reporting a problem, include the UnhobbleX version, game and edition, mode,
 - [MadnessPatch](https://github.com/Wemino/MadnessPatch) by Wemino found the fluid crash in Alice, and showed that its loading screens need care at high frame rates. Our fix is our own work and contains no MadnessPatch code.
 - [haknuza](https://github.com/haknuza): choosing a game by its EXE, Steam detection for Mirror's Edge and two panel fixes ([#23](https://github.com/villevu/UnhobbleX/pull/23), [#24](https://github.com/villevu/UnhobbleX/pull/24), [#25](https://github.com/villevu/UnhobbleX/pull/25), [#26](https://github.com/villevu/UnhobbleX/pull/26)).
 - [darknetcs](https://github.com/darknetcs): finding what slows down the Scarecrow nightmare ([#49](https://github.com/villevu/UnhobbleX/issues/49)) and checking GOG's Metro 2033 ([#33](https://github.com/villevu/UnhobbleX/issues/33)).
+- [MarkPremier](https://github.com/MarkPremier): the [CellFactor PhysX fix](https://github.com/MarkPremier/Cellfactor-PhysX-Fix), which makes the game run without a PhysX card and which our CellFactor support builds on. MarkPremier also found that the silo fluid is what slows down Eastern Weapons. The loader uses the fix's PhysX 2.6.4 method names and numbers (MIT).
 - [mazillka](https://github.com/mazillka): checksums that also work on Linux ([#22](https://github.com/villevu/UnhobbleX/pull/22)).
 - David Kanter's 2010 article [PhysX87: Software Deficiency](https://www.realworldtech.com/physx87/), which called PhysX "hobbled" on the CPU.
 
@@ -143,4 +150,4 @@ When reporting a problem, include the UnhobbleX version, game and edition, mode,
 
 Want to help? See the [contributing guide](https://github.com/villevu/UnhobbleX/blob/main/CONTRIBUTING.md) for test reports, bug reports and pull requests. [DEVELOPMENT.md](DEVELOPMENT.md) covers building, tests and releases.
 
-The project's code is MIT-licensed: [LICENSE](LICENSE). Third-party notices (overlay font, Stanford Bunny, Jolt Physics) are in [one file](loader/par_overlay_font.LICENSE.txt). UnhobbleX isn't affiliated with NVIDIA or any game publisher. It patches your own installed PhysX in memory; no NVIDIA SDK or game files are included.
+The project's code is MIT-licensed: [LICENSE](LICENSE). Third-party notices (overlay font, Stanford Bunny, Jolt Physics, CellFactor PhysX fix) are in [one file](loader/par_overlay_font.LICENSE.txt). UnhobbleX isn't affiliated with NVIDIA or any game publisher. It patches your own installed PhysX in memory; no NVIDIA SDK or game files are included.

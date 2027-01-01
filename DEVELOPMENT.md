@@ -153,4 +153,4 @@ Add/remove individual paths in `release/source-files.txt` when real dependencies
 
 The privacy guard detects common private paths, tokens, account identifiers and forbidden outputs. It does not prove the absence of arbitrary private data or unknown secrets. Commit/index scans also do not cover unstaged or untracked bytes; the release command scans the frozen export instead. Logs and source hash inventories stay in local release evidence.
 
-Project code uses [LICENSE](LICENSE). Preserve the [third-party notices (overlay glyph font, Stanford Bunny credit)](loader/par_overlay_font.LICENSE.txt) in source and in the Windows package. Additional third-party dependencies require their own review before being added to the distribution.
+Project code uses [LICENSE](LICENSE). Preserve the [third-party notices (overlay glyph font, Stanford Bunny credit, CellFactor PhysX fix)](loader/par_overlay_font.LICENSE.txt) in source and in the Windows package. Additional third-party dependencies require their own review before being added to the distribution.
