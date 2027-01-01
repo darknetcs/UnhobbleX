@@ -1,7 +1,7 @@
 // par_264_cloth.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the cloths' shape-contact phase on all threads, with
 // exactly the original results. Included by par_264_fluid.cpp; "cloth" in par_264_fluid.txt installs the hook (the original loop still runs),
 // "clothfast" turns the threaded phase on (live, read every 2 s); "clothfast N" checks every Nth step against serial (default 64, 0 = never).
-// The cloths' self-collision ("clothself") is in par_264_clothself.inl, included below.
+// The cloths' self-collision ("clothself") is in par_264_clothself.inl, their solver ("clothsolve") in par_264_clothsolve.inl, included below.
 //
 // Why: CellFactor's 15 cloths were made for the AGEIA card; on the CPU they cost more than half of the core's physics thread (sampling,
 // 30 Dec: the contact phase alone 40% of all core time). That thread is what limits the game.
@@ -191,7 +191,7 @@ float* cost_of(void* c) {
 // ---- helper threads ----------------------------------------------------------------------------------------------------------------------
 enum { MAX_SLICES=256, MIN_SLICE_PARTS=24, MAX_POOLS=4 };
 struct Job {
-    void* task[MAX_SLICES]; unsigned n; void* pool;
+    void* task[MAX_SLICES]; unsigned n; Fp fn;               // fn(task) for each
     unsigned short cw; unsigned csr; unsigned npin; void* pin[MAX_POOLS];   // the mesh-query pools each thread holds an object of
     volatile LONG next, done, open, active, fault;
 };
@@ -200,7 +200,7 @@ void __fastcall run_slice(void* copy,void*,void*);
 void run_tasks_body(Job* j) {
     for (;;) {
         const LONG i=InterlockedIncrement(&j->next)-1; if (i>=(LONG)j->n) break;
-        __try { run_slice(j->task[i],nullptr,nullptr); }
+        __try { j->fn(j->task[i],nullptr,nullptr); }
         __except (EXCEPTION_EXECUTE_HANDLER) { InterlockedCompareExchange(&j->fault,(LONG)GetExceptionCode(),0); }
         InterlockedIncrement(&j->done);
     }
@@ -229,6 +229,18 @@ bool ensure_helpers() {
     int n=0; for (;n<want;++n) { g_thr[n]=CreateThread(nullptr,256*1024,helper_main,nullptr,0,nullptr); if (!g_thr[n]) break; }
     g_helpers=n; logf_("par/264 cloth: %d helper threads",n);
     return n>0;
+}
+
+// n tasks on all threads, this one too; returns a helper's exception code, or 0. The caller has filled task, npin and pin, with no helper active.
+LONG run_job(Job* j,unsigned n,Fp fn) {
+    j->fn=fn; j->n=n; j->next=0; j->done=0; j->fault=0;
+    { unsigned short cw; __asm { fnstcw cw } j->cw=cw; j->csr=_mm_getcsr(); }
+    MemoryBarrier(); j->open=1;
+    ReleaseSemaphore(g_sem,(LONG)(n-1<(unsigned)g_helpers?n-1:(unsigned)g_helpers),nullptr);
+    run_tasks(j);
+    while (j->done<(LONG)n) YieldProcessor();
+    j->open=0; MemoryBarrier(); while (j->active) YieldProcessor();
+    return j->fault;
 }
 
 // ---- the guard ---------------------------------------------------------------------------------------------------------------------------
@@ -339,16 +351,7 @@ LONG run_split(void* const* tasks,unsigned n) {
     const unsigned np=query_pools(tasks,n,j->pin);
     const unsigned ns=make_slices(tasks,n,j->task); LONG f=0;
     g_st.slices+=ns;
-    if (ns) {
-        j->npin=np; j->n=ns; j->next=0; j->done=0; j->fault=0;
-        { unsigned short cw; __asm { fnstcw cw } j->cw=cw; j->csr=_mm_getcsr(); }
-        MemoryBarrier(); j->open=1;
-        ReleaseSemaphore(g_sem,(LONG)(ns-1<(unsigned)g_helpers?ns-1:(unsigned)g_helpers),nullptr);
-        run_tasks(j);
-        while (j->done<(LONG)ns) YieldProcessor();
-        j->open=0; MemoryBarrier(); while (j->active) YieldProcessor();
-        f=j->fault;
-    }
+    if (ns) { j->npin=np; f=run_job(j,ns,run_slice); }
     for (unsigned t=0;t<n;++t) { void* c=tasks[t]; if (!U(c,C_SKIP)) *(unsigned*)P(c,C_1DC)=U(c,C_1D8); }
     if (!f && ns) { float cost[MAX_CLOTHS]={}; for (unsigned i=0;i<ns;++i) cost[g_slice_owner[i]]+=g_slice_us[i];   // the cloths' costs, for the next slicing
                     for (unsigned t=0;t<n;++t) if (cost[t]>0.f) *cost_of(tasks[t])=cost[t]; }
@@ -356,6 +359,7 @@ LONG run_split(void* const* tasks,unsigned n) {
 }
 
 #include "par_264_clothself.inl"
+#include "par_264_clothsolve.inl"
 #include "par_264_sqrt.inl"
 // ---- phase 3 (on the private stack) ------------------------------------------------------------------------------------------------------
 void log_stats() {
@@ -371,7 +375,7 @@ void log_stats() {
         if (t.checks || g_checks_run) logf_("par/264 cloth: CHECK: %u threaded steps compared byte for byte with serial, %u differ in the cloths, %u in shape caches (whole run: %llu compared, %llu differ)%s",
                             t.checks,t.check_bad,t.check_bad_shape,g_checks_run,g_bad_run,g_fast_dead?" - threading OFF for this session":"");
     }
-    self_log(s); memset(&t,0,sizeof(t)); g_st_t0=now;
+    self_log(s); solve_log(s); memset(&t,0,sizeof(t)); g_st_t0=now;
 }
 // Returns 0: run the original loop (nothing done here); 1: phase 3 done, with the original results.
 unsigned g_step_k;
@@ -448,6 +452,7 @@ void install_at(HMODULE core) {
     logf_(done?"par/264 cloth: phase-3 loop of ClothManager::step hooked (core+%X; the original loop runs unless \"clothfast\" is set)"
               :"par/264 cloth: could not hook the phase-3 loop (core+%X) - off",RVA_P3);
     self_install();
+    solve_install();
     sqrt_install();
 }
 
@@ -457,13 +462,14 @@ bool switch_line(const char* line,const char* name,long* n) {
     char* e=nullptr; const long v=strtol(line+k,&e,10); if (e!=line+k && v>=0) *n=v>1000000?1000000:v;
     return true;
 }
-// Every 2 s from the poll: "clothfast [N]" (the threaded contact phase) and "clothself [N]" (the self-collision) switch live; N = check every
+// Every 2 s from the poll: "clothfast [N]" (the threaded contact phase), "clothself [N]" (the self-collision), "clothsolve [N]" (the solver, one
+// thread per cloth) and "fastsqrt" switch live; N = check every
 // Nth step or pass, 0 = never.
 void live_read(const char* dir) {
     static DWORD last; const DWORD now=GetTickCount(); if (last && now-last<2000) return; last=now;
     char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_fluid.txt",dir);
-    bool fst=false,slf=false,sq=false; long every=DEFAULT_CHECK_EVERY,severy=DEFAULT_CHECK_EVERY; FILE* fp=fopen(p,"r");
-    if (fp) { char line[64]; while (fgets(line,sizeof(line),fp)) { if (switch_line(line,"clothfast",&every)) fst=true; else if (switch_line(line,"clothself",&severy)) slf=true; else if (!strncmp(line,"fastsqrt",8)) sq=true; } fclose(fp); }
+    bool fst=false,slf=false,slv=false,sq=false; long every=DEFAULT_CHECK_EVERY,severy=DEFAULT_CHECK_EVERY,vevery=DEFAULT_CHECK_EVERY; FILE* fp=fopen(p,"r");
+    if (fp) { char line[64]; while (fgets(line,sizeof(line),fp)) { if (switch_line(line,"clothfast",&every)) fst=true; else if (switch_line(line,"clothself",&severy)) slf=true; else if (switch_line(line,"clothsolve",&vevery)) slv=true; else if (!strncmp(line,"fastsqrt",8)) sq=true; } fclose(fp); }
     if ((LONG)fst!=g_fast_req || (LONG)every!=g_check_every) {
         if (g_installed) { if (fst) logf_(every?"par/264 cloth: threaded contact phase ON, every %ld. step checked against serial":"par/264 cloth: threaded contact phase ON, no checks",every);
                            else logf_("par/264 cloth: original contact loop"); }
@@ -473,6 +479,11 @@ void live_read(const char* dir) {
         if (g_installed) { if (slf) logf_(severy?"par/264 cloth self-collision: ON, every %ld. pass checked against the core's loop":"par/264 cloth self-collision: ON, no checks",severy);
                            else logf_("par/264 cloth self-collision: original loop"); }
         g_self_every=severy; g_self_req=slf;
+    }
+    if ((LONG)slv!=g_solve_req || (LONG)vevery!=g_solve_every) {
+        if (g_installed) { if (slv) logf_(vevery?"par/264 cloth solve: one thread per cloth ON, every %ld. step checked against the original order":"par/264 cloth solve: one thread per cloth ON, no checks",vevery);
+                           else logf_("par/264 cloth solve: original loop"); }
+        g_solve_every=vevery; g_solve_req=slv;
     }
     if ((LONG)sq!=g_sqrt_req) { if (g_installed) logf_(sq?"par/264 sqrt: fast square root ON":"par/264 sqrt: original square root"); g_sqrt_req=sq; }
 }

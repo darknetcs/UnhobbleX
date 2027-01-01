@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <algorithm>
 #include <xmmintrin.h>
 #include "ux_fluid.h"
 #include "ux_scene_link.h"
