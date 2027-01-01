@@ -99,6 +99,8 @@ loader/par_census.cpp
 loader/par_264_fluid.cpp
 loader/par_264_ownfluid.inl
 loader/par_264_cloth.inl
+loader/par_264_clothself.inl
+loader/par_264_sqrt.inl
 loader/par_264_sample.inl
 loader/par_cloth.c
 loader/par_ctl.c

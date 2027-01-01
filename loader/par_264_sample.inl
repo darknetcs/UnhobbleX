@@ -10,15 +10,21 @@
 //   - every 10 s unhobblex_264_samples.txt (next to the loader) is written again: the busiest 16-byte code blocks of the core, as
 //     RVAs, where the threads were (self) and anywhere on their stacks (inclusive, once per sample).
 // Nothing in the simulation changes; the threads lose a few microseconds per sample.
+// In one run (1 Jan) the sampler never came back from its second look at all threads, while the game went on. So the sampling is done by a
+// worker that this thread watches: if it stands still for 5 s, the log says at which step and thread, and a new worker leaves that thread out.
+// And all threads are only looked at again when none of the kept ones was in the core for 30 s.
 namespace samp {
 bool g_on; HMODULE g_core; uintptr_t g_base; size_t g_size; volatile LONG g_started; DWORD g_game_tid; char g_dir[MAX_PATH];
 enum : unsigned { kGrain=16, kStack=24 };
 unsigned* g_self; unsigned* g_incl; unsigned g_buckets; unsigned g_total,g_in_core,g_rounds;
 struct Kept { DWORD tid; HANDLE h; unsigned in_core,samples; } g_kept[4]; unsigned g_nkept;
 
+volatile LONG g_gen, g_beat; volatile DWORD g_at_tid; const char* volatile g_at="start"; DWORD g_skip[8]; unsigned g_nskip;   // the worker's number, sign of life, place
+
 bool in_core(uintptr_t a) { return a-g_base<g_size; }
-// One sample of one thread. inc: the stack's buckets seen in this sample, to count each once.
-bool sample(HANDLE h,unsigned* seen,unsigned& nseen) {
+// One sample of one thread. seen: the stack's buckets seen in this sample, to count each once.
+bool sample(HANDLE h,DWORD tid,LONG gen,unsigned* seen,unsigned& nseen) {
+    g_at_tid=tid; g_at="sampling a thread";
     if (SuspendThread(h)==(DWORD)-1) return false;
     CONTEXT c; memset(&c,0,sizeof(c)); c.ContextFlags=CONTEXT_CONTROL|CONTEXT_INTEGER; bool ok=GetThreadContext(h,&c)!=0;
     uintptr_t stack[kStack]; unsigned ns=0;
@@ -27,7 +33,7 @@ bool sample(HANDLE h,unsigned* seen,unsigned& nseen) {
         __try { for (unsigned i=0;i<512 && ns<kStack;++i) { const uintptr_t v=sp[i]; if (in_core(v)) stack[ns++]=v; } } __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
     ResumeThread(h);
-    if (!ok) return false;
+    if (!ok || g_gen!=gen) return false;
     ++g_total; const uintptr_t ip=c.Eip; nseen=0;
     if (!in_core(ip)) return true;
     ++g_in_core; ++g_self[(ip-g_base)/kGrain];
@@ -35,7 +41,8 @@ bool sample(HANDLE h,unsigned* seen,unsigned& nseen) {
     once((unsigned)((ip-g_base)/kGrain)); for (unsigned i=0;i<ns;++i) once((unsigned)((stack[i]-g_base)/kGrain));
     return true;
 }
-void choose_threads() {
+void choose_threads(LONG gen) {
+    g_at_tid=0; g_at="listing the threads";
     for (unsigned i=0;i<g_nkept;++i) CloseHandle(g_kept[i].h);
     g_nkept=0;
     struct Cand { DWORD tid; HANDLE h; unsigned hits; } cand[96]; unsigned nc=0; const DWORD me=GetCurrentThreadId(),pid=GetCurrentProcessId();
@@ -43,15 +50,18 @@ void choose_threads() {
     THREADENTRY32 te; te.dwSize=sizeof(te);
     for (BOOL ok=Thread32First(snap,&te);ok && nc<96;ok=Thread32Next(snap,&te)) {
         if (te.th32OwnerProcessID!=pid || te.th32ThreadID==me) continue;
+        bool skip=false; for (unsigned i=0;i<g_nskip;++i) skip|=g_skip[i]==te.th32ThreadID; if (skip) continue;
         HANDLE h=OpenThread(THREAD_SUSPEND_RESUME|THREAD_GET_CONTEXT|THREAD_QUERY_INFORMATION,FALSE,te.th32ThreadID); if (!h) continue;
         cand[nc++]={te.th32ThreadID,h,0};
     }
     CloseHandle(snap);
     for (unsigned r=0;r<40;++r) {                                     // 2 s at 20 Hz
         for (unsigned i=0;i<nc;++i) {
+            g_at_tid=cand[i].tid; g_at="looking at a thread"; InterlockedIncrement(&g_beat);
             if (SuspendThread(cand[i].h)==(DWORD)-1) continue;
             CONTEXT c; memset(&c,0,sizeof(c)); c.ContextFlags=CONTEXT_CONTROL; const BOOL ok=GetThreadContext(cand[i].h,&c);
             ResumeThread(cand[i].h); if (ok && in_core(c.Eip)) ++cand[i].hits;
+            if (g_gen!=gen) return;                                   // replaced meanwhile (its handles stay open: diagnostics)
         }
         Sleep(50);
     }
@@ -82,6 +92,24 @@ void write_report() {
     }
     fclose(f);
 }
+DWORD WINAPI work(void* p) {
+    const LONG gen=(LONG)(LONG_PTR)p;
+    __try {
+        DWORD chosen=0,written=GetTickCount(),busy=0; unsigned seen[kStack+1],nseen;
+        while (g_gen==gen) {
+            const DWORD now=GetTickCount(); InterlockedIncrement(&g_beat);
+            if (!chosen || (now-chosen>=30000 && (!g_nkept || now-busy>=30000))) { choose_threads(gen); if (g_gen!=gen) break; chosen=busy=GetTickCount(); }
+            for (unsigned i=0;i<g_nkept && g_gen==gen;++i) { const unsigned before=g_in_core; if (sample(g_kept[i].h,g_kept[i].tid,gen,seen,nseen)) { ++g_kept[i].samples; if (g_in_core!=before) { ++g_kept[i].in_core; busy=now; } } }
+            if (g_gen!=gen) break;
+            g_at_tid=0; g_at="waiting or writing the report"; ++g_rounds;
+            if (now-written>=10000) { write_report(); written=now; }
+            Sleep(4);
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { logf_("par/264 sample: exception %08lX - sampling off",GetExceptionCode()); if (g_gen==gen) InterlockedExchange(&g_gen,-1); }
+    return 0;
+}
+bool start_worker() { HANDLE t=CreateThread(nullptr,0,work,(void*)(LONG_PTR)InterlockedIncrement(&g_gen),0,nullptr); if (!t) return false; CloseHandle(t); return true; }
 DWORD WINAPI run(void*) {
     __try {
         g_buckets=(unsigned)(g_size/kGrain+1);
@@ -89,14 +117,18 @@ DWORD WINAPI run(void*) {
         g_incl=g_self+g_buckets;
         logf_("par/264 sample: sampling profiler on (diagnostics, read-only): core %p, %u KB",(void*)g_base,(unsigned)(g_size/1024));
         timeBeginPeriod(1);
-        DWORD chosen=0,written=GetTickCount(); unsigned seen[kStack+1],nseen;
+        if (!start_worker()) { logf_("par/264 sample: cannot start its worker - off"); return 0; }
+        LONG beat=g_beat; DWORD since=GetTickCount();
         for (;;) {
-            const DWORD now=GetTickCount();
-            if (!chosen || now-chosen>=30000) { choose_threads(); chosen=GetTickCount(); }
-            for (unsigned i=0;i<g_nkept;++i) { const unsigned before=g_in_core; if (sample(g_kept[i].h,seen,nseen)) { ++g_kept[i].samples; g_kept[i].in_core+=g_in_core-before; } }
-            ++g_rounds;
-            if (now-written>=10000) { write_report(); written=now; }
-            Sleep(4);
+            Sleep(500); if (g_gen<0) return 0;
+            if (g_beat!=beat) { beat=g_beat; since=GetTickCount(); continue; }
+            if (GetTickCount()-since<5000) continue;
+            const DWORD tid=g_at_tid; const bool again=g_nskip<8;
+            logf_("par/264 sample: the sampler has stood still for 5 s (%s, thread %lu) - %s",g_at,tid,again?"a new one goes on without that thread":"too often now, off");
+            if (!again) { InterlockedExchange(&g_gen,-1); return 0; }
+            g_skip[g_nskip++]=tid; g_nkept=0;                           // the old worker's handles stay open: it may still be using one
+            if (!start_worker()) { logf_("par/264 sample: cannot start its worker - off"); return 0; }
+            beat=g_beat; since=GetTickCount();
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) { logf_("par/264 sample: exception %08lX - sampling off",GetExceptionCode()); }

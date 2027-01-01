@@ -1,6 +1,7 @@
 // par_264_cloth.inl - CellFactor (PhysX 2.6.4 core, 2,946,336 bytes, CRC32 9F741E0C): the cloths' shape-contact phase on all threads, with
 // exactly the original results. Included by par_264_fluid.cpp; "cloth" in par_264_fluid.txt installs the hook (the original loop still runs),
 // "clothfast" turns the threaded phase on (live, read every 2 s); "clothfast N" checks every Nth step against serial (default 64, 0 = never).
+// The cloths' self-collision ("clothself") is in par_264_clothself.inl, included below.
 //
 // Why: CellFactor's 15 cloths were made for the AGEIA card; on the CPU they cost more than half of the core's physics thread (sampling,
 // 30 Dec: the contact phase alone 40% of all core time). That thread is what limits the game.
@@ -354,6 +355,8 @@ LONG run_split(void* const* tasks,unsigned n) {
     return f;
 }
 
+#include "par_264_clothself.inl"
+#include "par_264_sqrt.inl"
 // ---- phase 3 (on the private stack) ------------------------------------------------------------------------------------------------------
 void log_stats() {
     const DWORD now=GetTickCount(); if (!g_st_t0) { g_st_t0=now; return; }
@@ -368,7 +371,7 @@ void log_stats() {
         if (t.checks || g_checks_run) logf_("par/264 cloth: CHECK: %u threaded steps compared byte for byte with serial, %u differ in the cloths, %u in shape caches (whole run: %llu compared, %llu differ)%s",
                             t.checks,t.check_bad,t.check_bad_shape,g_checks_run,g_bad_run,g_fast_dead?" - threading OFF for this session":"");
     }
-    memset(&t,0,sizeof(t)); g_st_t0=now;
+    self_log(s); memset(&t,0,sizeof(t)); g_st_t0=now;
 }
 // Returns 0: run the original loop (nothing done here); 1: phase 3 done, with the original results.
 unsigned g_step_k;
@@ -444,19 +447,34 @@ void install_at(HMODULE core) {
     VirtualProtect(p,8,old,&old); FlushInstructionCache(GetCurrentProcess(),p,8);
     logf_(done?"par/264 cloth: phase-3 loop of ClothManager::step hooked (core+%X; the original loop runs unless \"clothfast\" is set)"
               :"par/264 cloth: could not hook the phase-3 loop (core+%X) - off",RVA_P3);
+    self_install();
+    sqrt_install();
 }
 
-// Every 2 s from the poll: "clothfast" (optionally "clothfast N": check every Nth step, 0 = never) switches the threaded phase live.
+// "name" or "name N" at the start of a line: true, and N (0 to 1,000,000) if there is one.
+bool switch_line(const char* line,const char* name,long* n) {
+    const size_t k=strlen(name); if (strncmp(line,name,k)) return false;
+    char* e=nullptr; const long v=strtol(line+k,&e,10); if (e!=line+k && v>=0) *n=v>1000000?1000000:v;
+    return true;
+}
+// Every 2 s from the poll: "clothfast [N]" (the threaded contact phase) and "clothself [N]" (the self-collision) switch live; N = check every
+// Nth step or pass, 0 = never.
 void live_read(const char* dir) {
     static DWORD last; const DWORD now=GetTickCount(); if (last && now-last<2000) return; last=now;
     char p[MAX_PATH*2]; snprintf(p,sizeof(p),"%spar_264_fluid.txt",dir);
-    bool fst=false; long every=DEFAULT_CHECK_EVERY; FILE* fp=fopen(p,"r");
-    if (fp) { char line[64]; while (fgets(line,sizeof(line),fp)) if (!strncmp(line,"clothfast",9)) { fst=true; char* e=nullptr; const long k=strtol(line+9,&e,10); if (e!=line+9 && k>=0) every=k>1000000?1000000:k; } fclose(fp); }
+    bool fst=false,slf=false,sq=false; long every=DEFAULT_CHECK_EVERY,severy=DEFAULT_CHECK_EVERY; FILE* fp=fopen(p,"r");
+    if (fp) { char line[64]; while (fgets(line,sizeof(line),fp)) { if (switch_line(line,"clothfast",&every)) fst=true; else if (switch_line(line,"clothself",&severy)) slf=true; else if (!strncmp(line,"fastsqrt",8)) sq=true; } fclose(fp); }
     if ((LONG)fst!=g_fast_req || (LONG)every!=g_check_every) {
         if (g_installed) { if (fst) logf_(every?"par/264 cloth: threaded contact phase ON, every %ld. step checked against serial":"par/264 cloth: threaded contact phase ON, no checks",every);
                            else logf_("par/264 cloth: original contact loop"); }
         g_check_every=every; g_fast_req=fst;
     }
+    if ((LONG)slf!=g_self_req || (LONG)severy!=g_self_every) {
+        if (g_installed) { if (slf) logf_(severy?"par/264 cloth self-collision: ON, every %ld. pass checked against the core's loop":"par/264 cloth self-collision: ON, no checks",severy);
+                           else logf_("par/264 cloth self-collision: original loop"); }
+        g_self_every=severy; g_self_req=slf;
+    }
+    if ((LONG)sq!=g_sqrt_req) { if (g_installed) logf_(sq?"par/264 sqrt: fast square root ON":"par/264 sqrt: original square root"); g_sqrt_req=sq; }
 }
 
 } // namespace cloth
