@@ -181,6 +181,7 @@ static void key_name(unsigned b, char* out, int n)
 static void read_keys(OvlKeys* k, int keys_disabled)
 {
     memset(k, 0, sizeof(*k));
+    pk_f6_taken = par_ctl_f6_is_the_games(g_ctl->game);
     if (keys_disabled) return;                                                  // par_nokeys.txt: the loader reads no keys at all
     for (int i = 0; i < OVL_KEY_COUNT; ++i) {
         unsigned b = par_shortcut(i);

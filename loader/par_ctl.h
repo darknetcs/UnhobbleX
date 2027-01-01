@@ -137,6 +137,7 @@ typedef struct ParCtl {
 } ParCtl;
 
 extern ParCtl* g_ctl;                       // never NULL after par_ctl_init (private block if the mapping fails)
+static __inline int par_ctl_f6_is_the_games(unsigned game) { return game == PC_GAME_CELLFACTOR; }   // F6 starts and stops CellFactor's own video recorder (videorecord in CellFactor.ini): see par_shortcuts.h
 static __inline int par_ctl_offers_promax(unsigned game) { return game == PC_GAME_MIRRORS || game == PC_GAME_BL2; }   // games with a Pro Max step above Enhanced (tools/UnhobbleX/Modes.cs OffersProMax)
 static __inline int par_ctl_offers_enhanced(const ParCtl* c)     // as the panel's ModeView.OffersEnhanced: some games only while their effects bridge is ready or active
 {

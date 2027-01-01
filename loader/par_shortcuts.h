@@ -17,6 +17,17 @@ static int pk_flight=1;
 static SRWLOCK pk_lock = SRWLOCK_INIT;
 static DWORD pk_check;
 static int pk_loaded;
+// Set for a game that uses F6 itself (par_ctl_f6_is_the_games).  The standard next-mode key then moves to F5 and the standard previous-mode key to F4, also when
+// they come from the panel's file, which holds every key once the user has changed one.  Keys the user chose stay, and nothing moves onto one of them.
+static int pk_f6_taken;
+static __inline unsigned pk_without_f6(const unsigned *v,int action,int flight)
+{
+    unsigned prev=v[PK_PREV]==0x10074u?0x10073u:v[PK_PREV];
+    if((action!=PK_PREV && action!=PK_NEXT) || v[PK_NEXT]!=0x10075u)return v[action];
+    for(int i=PK_NEXT+1;i<PK_COUNT;i++)
+        if((v[i]&PK_ENABLED) && (i<PK_RISE || flight) && (v[i]==0x10074u || (v[i]==0x10073u && prev!=v[PK_PREV])))return v[action];
+    return action==PK_PREV?prev:0x10074u;
+}
 static __inline unsigned par_shortcut(int action)
 {
     unsigned result;
@@ -57,7 +68,7 @@ static __inline unsigned par_shortcut(int action)
             }
         }
     }
-    result=action>=0 && action<PK_COUNT ? pk_values[action] : 0;
+    result=action>=0 && action<PK_COUNT ? pk_f6_taken ? pk_without_f6(pk_values,action,pk_flight) : pk_values[action] : 0;
     if(action>=PK_RISE && !pk_flight) result &= ~PK_ENABLED;
     ReleaseSRWLockExclusive(&pk_lock);
     return result;

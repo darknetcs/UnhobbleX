@@ -488,7 +488,7 @@ static DWORD WINAPI fps_thread(LPVOID unused)
 }
 
 // In-game hotkeys, polled inside the game process so they work whatever the game does with the keyboard (and whatever integrity level
-// the panel runs at): F5 = previous mode, F6 = next mode, Ctrl+Alt+P = toggle, F8 = toggle overlay, F7 = toggle full details, Ctrl+Alt+M = move the overlay to the next place round the screen. Only while a window of THIS process has the focus
+// the panel runs at): F5 = previous mode, F6 = next mode (F4 / F5 where the game uses F6), Ctrl+Alt+P = toggle, F8 = toggle overlay, F7 = toggle full details, Ctrl+Alt+M = move the overlay to the next place round the screen. Only while a window of THIS process has the focus
 // (the panel's own global keys cover the rest). An empty "par_nokeys.txt" next to the loader switches this off (F5 is "quick save" in Metro).
 static DWORD WINAPI key_thread(LPVOID unused)
 {
@@ -500,6 +500,7 @@ static DWORD WINAPI key_thread(LPVOID unused)
         HWND fg = GetForegroundWindow(); DWORD fpid = 0;
         if (fg) GetWindowThreadProcessId(fg, &fpid);
         int mine = fpid == pid;
+        pk_f6_taken = par_ctl_f6_is_the_games(g_ctl->game);
         int k5 = mine && par_shortcut_down(PK_PREV);
         int k6 = mine && par_shortcut_down(PK_NEXT);
         int kp = mine && par_shortcut_down(PK_TOGGLE);
