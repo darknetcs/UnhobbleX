@@ -152,10 +152,39 @@ void refresh_emitters(Own& o) {
     void** em=vcall<void**>(o.core,FLUID_EMITTERS); if (!em) return;
     for (unsigned j=0;j<ne;++j) if (em[j]) { o.ems.push_back(em[j]); o.em_state.push_back(read_em(em[j])); }
 }
-// The particles the core's emitters would have made in dt seconds. A particle leaves the emitter's plane (its local x and y, within
-// the ellipse or rectangle of half sizes dx, dy, plus up to the random position on each local axis) along local z, tilted by up to
-// the random angle, at the emitter's speed; it leaves at a random time of the frame and has moved that far by its end.
+// Where a 2.6.4 emitter puts particles, and how many it can make in one of its steps (core+1CF7D0 and +1D0D20, read 1 Jan 2027). The
+// core does not fill the emitter's area at random: it has a fixed grid of sites, rows half a spacing apart in turn, one rest spacing
+// between sites. In a step it wants rate * step particles and goes over the grid floor(wanted / sites) + 1 times, one particle a site,
+// leaving out the sites outside an ellipse - but it counts those as sites. When the ellipse's sites run out the rest is not made, and
+// not made up for later. Eastern Weapons' emitter: 8 x 10 sites, 37 in the ellipse, so 37 a step of 0.0294 s where the rate asks for
+// 58.8: 1,260 a second, not 2,000 (the first count of every session is 74, and its largest burst was 5,032 = 37 x 34 steps x 4 s).
+struct Sites { float dx=0,dy=0,ppm=0; unsigned shape=~0u,all=0; std::vector<uf::V3> at; };
+void find_sites(Sites& g,const EmState& s,float ppm) {
+    if (g.dx==s.dx && g.dy==s.dy && g.ppm==ppm && g.shape==s.shape) return;
+    g.dx=s.dx; g.dy=s.dy; g.ppm=ppm; g.shape=s.shape; g.all=0; g.at.clear(); if (!(ppm>0) || !(s.dx>=0) || !(s.dy>=0)) return;
+    float col=1/ppm,row=1.7320508f*col*.5f; const float half=col*.5f;
+    if (s.dx/col>512 || s.dy/row>512) return;                       // no sensible grid: the whole rate, over the whole area
+    unsigned nx=2*(unsigned)(s.dx/col),ny=2*(unsigned)(s.dy/row); if (!nx || !ny) { nx=ny=1; col=row=0; }
+    const float edge=nx>1?.5f-1.f/(nx-1):.5f,x0=(nx-.5f)*.5f,y0=(ny-1.f)*.5f; g.all=nx*ny;
+    for (unsigned x=0;x<nx;++x) for (unsigned y=0;y<ny;++y) {
+        const float off=(y&1)?(col>0?half:0.f):0.f,ex=(x+off-x0)/nx,ey=(y-y0)*(.5f*1.7320508f)/ny;   // (the core adds the offset in metres here)
+        if (!(s.shape&FE_RECTANGULAR) && !(ex*ex+ey*ey<edge*edge)) continue;
+        g.at.push_back(uf::V3{x*col+off-x0*col,y*row-y0*row,0});
+    }
+}
+// The particles a second the core makes of the rate asked for, at its own step. It wants a whole number each step and carries the
+// fraction over, so the wanted number goes back and forth between two values, and the passes over the grid may too: their average.
+float core_rate(const Sites& g,float rate,float core_step) {
+    if (!g.all || !(core_step>0)) return rate;
+    const float want=std::min(rate*core_step,60000.f); const unsigned n=(unsigned)want; const float part=want-n;
+    auto made=[&](unsigned k) { return (float)std::min((size_t)k,(k/g.all+1)*g.at.size()); };
+    return std::min(rate,(made(n)*(1-part)+made(n+1)*part)/core_step);
+}
+// The particles the core's emitters would have made in dt seconds. A particle leaves from a site of the emitter's plane, plus up to the
+// random position on each local axis, along local z, tilted by up to the random angle, at the emitter's speed. The core makes a step's
+// particles at once; ours leave at a random time of the frame (and have moved that far by its end), as many a second.
 unsigned emit(Own& o,float dt) {
+    static Sites sites[32]; unsigned which=0;
     static std::vector<float> pos,vel,life; pos.clear(); vel.clear(); life.clear();
     for (const EmState& s:o.em_state) {
         if (!(s.flags&EMF_ENABLED) || !(s.rate>=0) || !(s.speed>=0)) continue;
@@ -164,12 +193,15 @@ unsigned emit(Own& o,float dt) {
             const float area=(s.shape&FE_ELLIPSE)?3.14159265f*s.dx*s.dy:4*s.dx*s.dy,ppm=o.cfg.rest_ppm;
             rate=area*s.speed*ppm*ppm*ppm;
         }
+        Sites& g=sites[which++%32]; const bool flow=(s.type&FE_FLOW)!=0; if (flow) { find_sites(g,s,o.cfg.rest_ppm); rate=core_rate(g,rate,o.cfg.visual.limit_step); }
+        const bool on_sites=flow && !g.at.empty();
         o.carry+=(double)rate*dt; unsigned n=(unsigned)o.carry; o.carry-=n; if (n>4096) n=4096;
         const float* m=s.pose.m; const uf::V3 ax{m[0],m[3],m[6]},ay{m[1],m[4],m[7]},az{m[2],m[5],m[8]},t{s.pose.t.x,s.pose.t.y,s.pose.t.z};
         const float cmin=cosf(std::min(std::max(s.rand_angle,0.f),3.14159265f));
         for (unsigned i=0;i<n;++i) {
             float lx,ly;
-            if (s.shape&FE_RECTANGULAR) { lx=(2*rnd(o)-1)*s.dx; ly=(2*rnd(o)-1)*s.dy; }
+            if (on_sites) { const uf::V3& a=g.at[std::min((size_t)(rnd(o)*g.at.size()),g.at.size()-1)]; lx=a.x; ly=a.y; }
+            else if (s.shape&FE_RECTANGULAR) { lx=(2*rnd(o)-1)*s.dx; ly=(2*rnd(o)-1)*s.dy; }
             else { const float r=sqrtf(rnd(o)),a=6.2831853f*rnd(o); lx=r*cosf(a)*s.dx; ly=r*sinf(a)*s.dy; }
             lx+=(2*rnd(o)-1)*s.rand_pos.x; ly+=(2*rnd(o)-1)*s.rand_pos.y; const float lz=(2*rnd(o)-1)*s.rand_pos.z;
             const float ct=1-(1-cmin)*rnd(o),st=sqrtf(std::max(0.f,1-ct*ct)),ph=6.2831853f*rnd(o);
