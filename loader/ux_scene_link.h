@@ -38,6 +38,9 @@ struct Slots {
     // (ux_me_ownfluid_wiring_test.cpp, UX_TEST_ASYLUM: a particle falls through a static slab of it on each of the three cores).
     // Measured with a static shape only; not measured on the other cores, where such a shape collides as before.
     bool no_response_passes=false;
+    // True: a shape of an actor with collision switched off (NX_AF_DISABLE_COLLISION) is left out. PhysX 2.6.4's fluid collides with
+    // such an actor, and drains at its drain shapes, all the same (par_264_ownfluid.inl); not measured on the other cores.
+    bool no_collision_actor_passes=true;
     // hf_world: a static heightfield's cells become two triangles each in the world the fluid collides with (Alice: Madness Returns).
     bool hf_world=false; bool hf_on=false; unsigned hf_desc=39,hf_field=40,hf_height_scale=41,hf_row_scale=42,hf_col_scale=43;
 };
@@ -212,7 +215,7 @@ private:
         if (n) memcpy(actors_.data(),actors,n*sizeof(void*));
         for (unsigned a=0;a<n;++a) {
             void* actor=actors[a];
-            if (call<bool>(actor,s_.actor_flag,AF_DISABLE_COLLISION) || call<bool>(actor,s_.actor_flag,AF_FLUID_DISABLE_COLLISION)) { ++s.skipped; continue; }
+            if ((s_.no_collision_actor_passes && call<bool>(actor,s_.actor_flag,AF_DISABLE_COLLISION)) || call<bool>(actor,s_.actor_flag,AF_FLUID_DISABLE_COLLISION)) { ++s.skipped; continue; }
             if (call<bool>(actor,s_.actor_dynamic)) { s.dynamics.push_back(actor); continue; }
             s.statics.push_back(actor);
             // Its address, its shape count and which of its shapes the fluid's mask meets: a game may change a still shape's mask.

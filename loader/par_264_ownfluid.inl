@@ -36,9 +36,12 @@ enum : unsigned { EMF_ENABLED=1u<<4, FE_RECTANGULAR=1u<<0, FE_ELLIPSE=1u<<1, FE_
 // The scene, actor and shape method numbers of the 2.6.4 core, as par_census.cpp's 2.6.4 layout has them. Each one the scene link
 // calls was checked against the core's code (28-30 Dec 2026: the bytes each pops, and the shape getters behind the forwarding
 // jumps; getGlobalPose 16 composes the actor's pose with the shape's).
+// An actor with collision switched off still counts for this core's fluid, solid and drain shapes alike; only the fluid's own flags
+// (NX_AF_FLUID_DISABLE_COLLISION, NX_SF_FLUID_DISABLE_COLLISION) leave a shape out. Measured on the real core, 1 Jan 2027, for static
+// and kinematic boxes. Eastern Weapons has 33 such actors, four of them the walls that drain the fluid around its emitter.
 scene_link::Slots slots264() {
     scene_link::Slots s;
-    s.masks=false; s.scene_gravity=5; s.scene_group_flag=24; s.scene_nb_actors=37; s.scene_actors=38; s.scene_timing=57;
+    s.masks=false; s.no_collision_actor_passes=false; s.scene_gravity=5; s.scene_group_flag=24; s.scene_nb_actors=37; s.scene_actors=38; s.scene_timing=57;
     s.actor_flag=25; s.actor_dynamic=26;
     s.sphere_radius=36; s.box_dims=36; s.plane=37; s.capsule_radius=37; s.capsule_height=39; s.mesh=37; s.convex=37;
     return s;
