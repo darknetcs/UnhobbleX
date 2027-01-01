@@ -52,7 +52,7 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 | Mafia II Classic and Public Demo (Steam) | Particles and cloth. |
 | Mirror's Edge (Steam) | Very fast now overall, let me know if you find any slow spots still. |
 | Cryostasis (Full game + Tech Demo) | Particles and fluids. Start the full game from UnhobbleX. |
-| CellFactor: Revolution | Cloth and fluids. Needs MarkPremier's fix and a manual setup for now, see the [notes](#modes-and-controls) below. So far only tested under Proton on Linux. |
+| CellFactor: Revolution | Cloth and fluids. Needs MarkPremier's fix; on Windows also a manual setup for now, see the [notes](#modes-and-controls) below. So far only tested under Proton on Linux. |
 
 ## Modes and controls
 
@@ -93,7 +93,7 @@ UnhobbleX only patches PhysX builds it recognizes and leaves others untouched. E
 * **Mirror's Edge:** if Steam keeps the original loader in `Binaries\PhysXLocal`, leave it there. Setup adds its own beside `MirrorsEdge.exe`.
 * **Cryostasis (GOG):** needs NVIDIA's PhysX System Software, and Shader Model 4 for the PhysX water. Its **Details** can switch it to windowed or let it use 4 GB of memory.
 * **CellFactor:** the game expects an AGEIA PhysX card. [MarkPremier's fix](https://github.com/MarkPremier/Cellfactor-PhysX-Fix) removes that need and unlocks the three "Extreme Physics" maps, and UnhobbleX works behind it.
-  * **Setup:** install NVIDIA's PhysX Legacy System Software and the fix (v4.1), and start the game once. Then copy `UnhobbleX-files\loader\PhysXLoader.dll` into the game's `System` folder as `real_PhysXLoader.dll`. Don't replace the fix's own `PhysXLoader.dll`. Put a text file `physx_par.txt` with the number of threads in it, for example `8`, next to it; without it the game starts in Original PhysX. The panel can't set this game up yet.
+  * **Setup:** install NVIDIA's PhysX Legacy System Software and the fix (v4.1), start the game once and close it. The Windows panel can't set this game up yet, so do the rest by hand: copy `UnhobbleX-files\loader\PhysXLoader.dll` into the game's `System` folder as `real_PhysXLoader.dll`. Don't replace the fix's own `PhysXLoader.dll`. Put a text file `physx_par.txt` with the number of threads in it, for example `8`, next to it; without it the game starts in Original PhysX.
   * **Settings:** in `System\PhysXShim.ini` set `GpuFluids=0`, because UnhobbleX can't speed up fluids on the GPU. `FluidMaxMotionLimit=0` and `FluidDynamicCollision=1` bring back the game's original fluid settings, which the fix reduces for speed.
   * **Modes:** UnhobbleX threads the cloth and the fluid collision and matches the original. UnhobbleX+ also replaces the silo fluid in Eastern Weapons with a cheaper one that can look different. The fluids on the other maps stay with PhysX.
   * **Keys:** F4 / F5 switch modes, because F6 is the game's own video recorder. It writes about 2 GB of uncompressed video every 6 seconds at 2560x1440 and slows the game to under 30 fps. Press F6 again to stop it, or put `//` in front of `videorecord = f6` in `CellFactor\CellFactor.ini`. The videos are in the `Videos` folder.
